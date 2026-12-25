@@ -309,7 +309,15 @@ nodes, B uninterrupted, 480 live Attack2 control samples checked.
 [New referenced behavior](research/README.md#referenced-attack-probe-ae-17104):
 cold and private playback translated child #0 to root #46. Private
 G19 had 182 static nodes. Child maps released after discard and restore.
-Next: bring validated graph editing into the actor-first DLL. Reproduce braking on
+**Actor-first Behavior:** the NativeAOT archive check passed 16 stages
+with `e7b4b6d7…` including three action layouts, reference collision,
+reopening a two-file graph and rollback. Graph replay: 84 tests passed
+after sharing the character-rooted traversal with the DLL.
+[In-game test](research/README.md#in-process-behavior-tool-ae-17104):
+one-shot private Attack1, shared referenced action authoring, cold
+playback on both horses (#141 → #25 → #142), restore and F10 passed
+with input fixture `0d079cfb…`. Release link `78bb3edd…`.
+Next: preview a newly authored branch without a shared save. Reproduce braking on
 stock and private graphs on the same path,
 auditing the channel on the first non-forward sample of each run.
 Track the intermittent pose fault.

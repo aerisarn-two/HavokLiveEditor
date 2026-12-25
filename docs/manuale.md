@@ -189,6 +189,30 @@ Dopo aver visto la nuova revisione sul bersaglio, scegli **Save shared HKX**. Vi
 
 Dopo il riavvio con la modifica salvata, entrambi i cavalli mostrano **110,554**. **Original** indica la clip caricata da Skyrim, che ora comprende la modifica condivisa.
 
+## 8A · Seguire un attacco nel grafo
+
+**Solo nella versione di sviluppo.** Seleziona una creatura e apri **F6 → Behavior**. Il grafo determina quale animazione viene eseguita. **States** mostra i rami attivi e il binding della clip, cioè la posizione nell’elenco delle animazioni del character. **Source** indica il file di origine di ogni nodo.
+
+1. Scegli **Event**, seleziona `HitFrame` e premi **Arm trace**. Attendi un attacco o premi **Replay Attack2** sul cavallo originale. La vista si ferma sul primo campione corrispondente; il gioco prosegue.
+2. Torna indietro con il cursore. In **Signals** individua l’evento che ha cambiato lo stato. Sul cavallo `attackStart_Attack2` porta allo stato 21, stato annidato 1, clip Attack2 sul binding 1.
+3. Premi **Go live**. A riposo prova **Preview Attack2 → Attack1 once**. Controlla lo stato annidato 0 e Attack1 sul binding 0. Con **Replay Attack2** ritroverai la scelta originale.
+
+![La scelta privata porta il primo cavallo ad Attack1 sul binding 0](../screenshots/creature-guide/graph-private.png)
+
+### Aggiungere un’azione sul cavallo originale
+
+Apri **New Attack2 action**. Mantieni `HLE_Attack2` o copia un nome e premi **Paste name**. Usa `HLE_` seguito da lettere, cifre o trattini bassi, per un massimo di 56 caratteri complessivi.
+
+| Scelta | Risultato |
+|---|---|
+| Transition only | Un secondo comando per lo stato Attack2 esistente |
+| Nested state + hit event | Lo stato 2 usa la stessa clip ed emette `<nome>_Hit` al momento di HitFrame |
+| Referenced state + hit event | Lo stesso ramo in un file separato, `HLEProbe.hkx` |
+
+**Save shared behavior** scrive `meshes\actors\horse\behaviors\HorseBehavior.hkx` e, per l’ultima opzione, crea il file secondario nella stessa cartella. Riavvia Skyrim, riapri Behavior e premi **Replay HLE_Attack2** (o il nome scelto). Cerca l’evento del colpo in **Signals**. Una mod o uno script può richiedere la nuova azione. Le scelte di attacco dell’IA restano quelle di prima. Con **Restore last save** ripristini insieme i due file.
+
+![Dopo il riavvio HLE_Attack2 entra nello stato annidato 2 e avvia Attack2 sul binding 1](../screenshots/creature-guide/graph-hit.png)
+
 ## 9 · Ripristino e problemi comuni
 
 I salvataggi producono file sciolti in `Data\meshes`. L’editor legge `Skyrim - Animations.bsa` e i file sciolti visibili nel profilo. Se un altro archivio fornisce la versione vincente, rendila disponibile come file sciolto prima di intervenire. Usa un profilo di prova scrivibile e verifica la cartella **Overwrite** di MO2 o la destinazione del deploy.

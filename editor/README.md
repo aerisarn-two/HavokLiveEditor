@@ -15,6 +15,8 @@ cmake --install build --prefix dist --component plugin
 
 For the optional test, build `hle_check` and pass the stock **Skyrim - Animations.bsa** as its only argument. It creates a disposable Data directory in the Windows temp directory and copies the archive. It verifies the native entry point, HorseProject manifests, curve, travel, synchronized HitFrame, MovingAttack and interleaved HKX writes and reverse restores. The synthetic transform array in this test does not exercise Skyrim's live sampler.
 
+The Behavior checks add a transition, a nested state with a hit modifier and a separately referenced branch in three independent sessions. They reject an invalid event and a child path created after indexing, reopen the saved two-file project, and restore the archive-only layout. The journal stores a zero-length before image for a newly created file. An existing loose or packaged asset cannot be claimed as a new file.
+
 ```powershell
 cmake --build build --target hle_check
 build\hle_check.exe "C:\Games\Skyrim Special Edition\Data\Skyrim - Animations.bsa"

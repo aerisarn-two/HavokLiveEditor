@@ -3,13 +3,19 @@
 #include <filesystem>
 
 namespace desktop {
-    enum Mode : std::uint32_t { none, speed, animationData, setsData, hkx, restore };
+    enum Mode : std::uint32_t { none, speed, animationData, setsData, hkx, restore, behavior };
+    struct GraphCommand {
+        std::uint32_t state, stock, kind;
+        char action[64], message[256];
+    };
+    static_assert(sizeof(GraphCommand)==332);
     struct Control {
         std::uint32_t state, mode;
         char project[32], clip[128], message[512];
         std::uint32_t frames, filled;
+        GraphCommand graph;
     };
-    static_assert(sizeof(Control)==688);
+    static_assert(sizeof(Control)==688+sizeof(GraphCommand));
     Control* state();
     void* session(std::uint32_t size);
     void releaseSession();

@@ -10,10 +10,10 @@ static class GraphFixture
     static byte[] Write(GraphEditor editor) =>
         Util.WriteHKX(editor.File.Root,HKXHeader.SkyrimSE());
 
-    public static byte[] Reference(byte[] bytes, bool child, bool isolated)
+    public static byte[] Reference(byte[] bytes, bool child, bool isolated, string? action=null)
     {
         const string path = @"Behaviors\HLEProbe.hkx";
-        var baseline = AddTransition(bytes,isolated,true);
+        var baseline = AddTransition(bytes,isolated,true,action);
         var graph = Read(baseline);
         var wrapper = graph.Require<hkbModifierGenerator>("HLE_ProbeMG");
         if (child)
@@ -24,13 +24,15 @@ static class GraphFixture
             // to prove translation at link time; leave clip triggers intact.
             var names = graph.Strings.m_eventNames;
             var flags = graph.Data.m_eventInfos;
-            (names[0],names[46]) = (names[46],names[0]);
-            (flags[0],flags[46]) = (flags[46],flags[0]);
-            graph.Require<BSEventEveryNEventsModifier>("HLE_HitProbe").m_eventToSend.m_id = 0;
+            var output = graph.Require<BSEventEveryNEventsModifier>("HLE_HitProbe").m_eventToSend;
+            int slot = output.m_id;
+            (names[0],names[slot]) = (names[slot],names[0]);
+            (flags[0],flags[slot]) = (flags[slot],flags[0]);
+            output.m_id = 0;
             var result = Write(graph);
             var check = Read(result);
             if (check.Graph.m_rootGenerator?.m_name!="HLE_ProbeMG" ||
-                check.EventName(0)!="cannedTurnStrafeLeft90" || check.EventName(46)!="moveStart" ||
+                check.EventName(0)!=Marker(action) || check.EventName(slot)!="moveStart" ||
                 check.Require<BSEventEveryNEventsModifier>("HLE_HitProbe").m_eventToSend.m_id!=0 ||
                 check.Require<hkbClipGenerator>("Attack2").m_triggers!.m_triggers.Single().m_event.m_id!=18 ||
                 !Write(check).AsSpan().SequenceEqual(result))
@@ -51,7 +53,9 @@ static class GraphFixture
         return root;
     }
 
-    static void AddBranch(GraphEditor edit)
+    static string Marker(string? action) => action==null ? "cannedTurnStrafeLeft90" : action+"_Hit";
+
+    static void AddBranch(GraphEditor edit,string? action)
     {
         var machine = edit.Require<hkbStateMachine>("Attack1Behavior");
         var clip = edit.Require<hkbClipGenerator>("Attack2");
@@ -61,11 +65,11 @@ static class GraphFixture
             throw new InvalidDataException("Unexpected nested machine or probe symbols");
         // Reuse a dormant event in this stock fixture only. Keep the existing
         // clip and its binding; never edit the generator shared by states 1/2.
-        var probe = edit.EveryN("HLE_HitProbe","HitFrame","cannedTurnStrafeLeft90",1,1,false);
+        var probe = edit.EveryN("HLE_HitProbe","HitFrame",Marker(action),1,1,false);
         edit.State(machine,"HLE_ProbedAttack",edit.Modified("HLE_ProbeMG",probe,clip),2);
     }
 
-    static void CheckAndRemoveBranch(GraphEditor edit)
+    static void CheckAndRemoveBranch(GraphEditor edit,string? action)
     {
         var machine = edit.Require<hkbStateMachine>("Attack1Behavior");
         var state = machine.m_states.Last();
@@ -73,21 +77,22 @@ static class GraphFixture
             state.m_name!="HLE_ProbedAttack" || state.m_generator is not hkbModifierGenerator mg ||
             mg.m_name!="HLE_ProbeMG" || !ReferenceEquals(mg.m_generator,machine.m_states.Single(s=>s.m_stateId==1).m_generator) ||
             mg.m_modifier is not BSEventEveryNEventsModifier probe || !probe.m_enable || probe.m_name!="HLE_HitProbe" ||
-            probe.m_eventToCheckFor.m_id!=25 || probe.m_eventToSend.m_id!=46 ||
+            probe.m_eventToCheckFor.m_id!=25 || probe.m_eventToSend.m_id!=(action==null ? 46 : 142) ||
+            edit.EventName(probe.m_eventToSend.m_id)!=Marker(action) ||
             probe.m_numberOfEventsBeforeSend!=1 || probe.m_minimumNumberOfEventsBeforeSend!=1 ||
             probe.m_randomizeNumberOfEvents)
             throw new InvalidDataException("Lost nested branch or event probe on readback");
         machine.m_states = machine.m_states.SkipLast(1).ToArray();
     }
 
-    public static byte[] AddTransition(byte[] bytes, bool isolated=false, bool branch=false)
+    public static byte[] AddTransition(byte[] bytes, bool isolated=false, bool branch=false, string? action=null)
     {
         var source = new EventSources.Pack(bytes);
         if (source.Hash!="4c8bb97e7cff2bce9a19ceb78fa72193fa7a2afeaf88e2747e3c08371648fb2c")
             throw new InvalidDataException("Expected stock HorseBehavior");
         var edit = Read(bytes);
         var baseline = Write(edit);
-        string input = isolated ? "IdleChairSitting" : "HLE_Attack2";
+        string input = isolated ? "IdleChairSitting" : action ?? "HLE_Attack2";
         var root = edit.Require<hkbStateMachine>("RootBehavior");
         var from = root.m_states.Single(s=>s.m_stateId==0 && s.m_enable);
         var to = root.m_states.Single(s=>s.m_stateId==21 && s.m_enable);
@@ -98,7 +103,15 @@ static class GraphFixture
             original.m_transition?.m_name!="FastReset" || original.m_condition!=null || original.m_toNestedStateId!=1)
             throw new InvalidDataException("Unexpected source transition");
         if (isolated) edit.Require<hkbStateMachine>("HorseRootBehavior").m_name="HLE01RootBehavior";
-        if (branch) AddBranch(edit);
+        if (action!=null) {
+            if (isolated || next!=141 || action.Length is <5 or >56 || !action.StartsWith("HLE_",StringComparison.Ordinal) ||
+                action.Any(c=>c!='_' && !char.IsAsciiLetterOrDigit(c)) ||
+                edit.Strings.m_eventNames.Any(n=>n.Equals(action,StringComparison.OrdinalIgnoreCase) ||
+                    n.Equals(Marker(action),StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException("Expected a unique HLE_ event (letters, digits and underscores)");
+            edit.Event(input);
+        }
+        if (branch) AddBranch(edit,action);
         int nested = branch ? 2 : 1;
         edit.Transition(from,input,to,original.m_transition,toNestedStateId:nested);
         var candidate = Write(edit);
@@ -107,17 +120,17 @@ static class GraphFixture
         var added = edges.m_transitions.Last();
         var stock = edges.m_transitions.Single(t=>t.m_eventId==check.EventIndex("attackStart_Attack2"));
         int id = isolated ? 132 : next;
-        if (check.EventIndex(input)!=id || check.Data.m_eventInfos.Count!=next+(isolated ? 0 : 1) ||
+        if (check.EventIndex(input)!=id || check.Data.m_eventInfos.Count!=next+(isolated ? 0 : branch && action!=null ? 2 : 1) ||
             added.m_eventId!=id || added.m_toStateId!=21 || added.m_toNestedStateId!=nested ||
             added.m_flags!=stock.m_flags || added.m_condition!=null || !ReferenceEquals(added.m_transition,stock.m_transition))
             throw new InvalidDataException("Lost transition or binding on readback");
         edges.m_transitions = edges.m_transitions.SkipLast(1).ToArray();
-        if (branch) CheckAndRemoveBranch(check);
+        if (branch) CheckAndRemoveBranch(check,action);
         if (isolated) check.Require<hkbStateMachine>("HLE01RootBehavior").m_name="HorseRootBehavior";
         else
         {
-            check.Strings.m_eventNames = check.Strings.m_eventNames.SkipLast(1).ToArray();
-            check.Data.m_eventInfos = check.Data.m_eventInfos.SkipLast(1).ToArray();
+            check.Strings.m_eventNames = check.Strings.m_eventNames.Take(next).ToArray();
+            check.Data.m_eventInfos = check.Data.m_eventInfos.Take(next).ToArray();
         }
         if (!Write(check).AsSpan().SequenceEqual(baseline))
             throw new InvalidDataException("Undo did not reproduce the serialized baseline");

@@ -236,6 +236,30 @@ After confirming the target sampled the current revision, click **Save shared HK
 
 After restarting with the edit saved, both horses read **110.554**. **Original** means the clip Skyrim loaded at launch, which now includes the shared change.
 
+## 8A · Follow an attack through the behavior graph
+
+**Development build only.** Select a creature and open **F6 → Behavior**. The graph decides which animation plays. **States** shows the active branches and the clip’s binding, its slot in the character’s animation list. **Source** identifies the behavior file behind each node.
+
+1. Select **Event**, choose `HitFrame` and click **Arm trace**. Let the creature attack. On a stock horse you can click **Replay Attack2**. The display stops on the first matching sample while the game continues.
+2. Scrub back to the start. In **Signals**, look for the input that changed the state. On the horse, `attackStart_Attack2` leads to state 21, nested state 1, and Attack2 on binding 1.
+3. Click **Go live**. When the horse is idle, try **Preview Attack2 → Attack1 once**. Check for nested state 0 and Attack1 on binding 0. Replay Attack2 to see the original choice again.
+
+![A private choice took the first horse to Attack1 on binding 0](../screenshots/creature-guide/graph-private.png)
+
+### Add a reusable action on a stock horse
+
+Open **New Attack2 action**. Keep `HLE_Attack2` or copy a name and click **Paste name**. Use `HLE_` followed by letters, numbers or underscores, up to 56 characters total.
+
+| Choice | Result |
+|---|---|
+| Transition only | Another input for the existing Attack2 state |
+| Nested state + hit event | State 2 plays the same clip and sends `<name>_Hit` at HitFrame |
+| Referenced state + hit event | The same branch in a separate `HLEProbe.hkx` |
+
+**Save shared behavior** writes `meshes\actors\horse\behaviors\HorseBehavior.hkx` and, for the last option, creates the child alongside it. Restart Skyrim, open Behavior again and click **Replay HLE_Attack2** (or your chosen name). Check **Signals** for the hit event. Another mod or script can request the new action. Adding it does not change the AI’s attack selection. Use **Restore last save** to undo both files together.
+
+![After restart HLE_Attack2 enters nested state 2 and plays Attack2 on binding 1](../screenshots/creature-guide/graph-hit.png)
+
 ## 9 · Restore files and troubleshoot
 
 **Save** writes loose files under the game’s `Data\meshes` directory. The original archive is never repacked. A mod manager may route the writes to an enabled mod or its output folder.

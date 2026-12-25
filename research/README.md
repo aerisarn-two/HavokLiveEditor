@@ -2865,6 +2865,32 @@ at 508. Offline replay checks the two lookups, activation window,
 teardown and all 480 control samples. The ordinary stage captures
 predate event flag columns; require those columns for the new fixtures.
 
+### In-process Behavior tool (AE 1.7.104)
+
+`Editor.lib` SHA-256 `e7b4b6d70e86694c7f3784a1f9a72f2eb2529c565c052780c7eea0a39e26c84c`.
+The 16-stage Windows archive test passed under Wine. Three HorseProject
+edits started at the archived graph: alias, nested state with a new hit
+event, and reference. The latter reopened as two graphs, then restored
+to zero loose files. A bad input name and a newly occupied child path
+were refused before replacing the entry point. NativeAOT still reports
+trim and dynamic-code warnings from dependencies; the tested paths use
+the preserved HKX2 types. Replay and the DLL share `GraphIndex.Walk`.
+
+Release link `78bb3edd…`. In-game test on WineDbg used a separate DLL
+`0d079cfb1c319b56dafdd1f4d8c2740bebe58ac54acd6737fd643a18cdb534d3`
+with local input, peer replay and screenshot instrumentation. No
+`hle-session.bin`. F10 → F6 → Behavior opened on FF000802 G16. At
+draw 119 only A took the private Attack1 choice, confirmed on slot 0
+at 0.517 s. **Save shared behavior** created HorseBehavior
+`fdbe541b087994ebc73c42285666748308b83369b7141e20efa102a82d6d45f6`
+and HLEProbe `2e3fb3419635a56dbaab74b8717671f23e13f98bc2639aa65c18408ec4b93e42`.
+Cold restart in a fresh sandbox with those two loose files: FF000807
+and FF000817 both received #141 at 119 (the input fixture repeated
+at 120), then HitFrame #25 and `HLE_Attack2_Hit` #142 at 152. Four
+machine observations per tag per actor. A entered nested 2, slot 1.
+This tests the new output name rather than the earlier #46 probe.
+F6 restore removed both files together. F10 returned 252 samples.
+
 ### Deferred calibration experiments
 
 Test a longer straight path, isolate the 0/0.05 heading boundary under

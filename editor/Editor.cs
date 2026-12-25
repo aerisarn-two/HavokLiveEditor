@@ -84,10 +84,11 @@ sealed unsafe partial class Editor
         Check(Clips.Count==Clips.Select(c=>c.Name).Distinct().Count(),"Ambiguous clip names");
         if (mode==1) { SpeedEditor(); return; }
         index=EventSources.Resolve(cache,Stem,assets.Files);
-        AnimationManifest(mode==4 ? 8 : mode==3 ? 7 : 0);
+        AnimationManifest(mode==6 ? 9 : mode==4 ? 8 : mode==3 ? 7 : 0);
         if (mode==2) Serve(AnimBox,28,Animation,SaveAnimation);
         else if (mode==3) SetsEditor();
         else if (mode==4) LiveClip(Name(Control+40,128));
+        else if (mode==6) GraphEditor();
         else throw new InvalidDataException("Invalid editor selection");
     }
 

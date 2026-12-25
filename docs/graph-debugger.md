@@ -7,8 +7,18 @@
 [Clock step](../screenshots/2026-12-24-graph-step.png) ·
 [Added edge](../screenshots/2026-12-24-graph-transition.png)
 
-This debugger requires the laboratory launcher. For the F10 actor list and
-temporary movement previews, see the [standard SKSE guide](../README.md).
+The development DLL includes **F10 → actor → F6 → Behavior**. The actor
+picker resolves the selected project, then follows the character's entry
+point and referenced behaviors. **Hold trace**, **Arm trace**, **States**,
+**Signals**, **Variables**, **Nodes** and **Source** operate on those
+snapshots. The stock horse also has clock controls and a private one-shot
+transition. See the [standard SKSE guide](manual.md) for shared saves.
+The released v0.2.0 predates this tool.
+
+## Laboratory launcher
+
+Use the development launcher to place a controlled pair, retain a capture
+for offline analysis or run the automated checks below.
 
 From `~/Dev/skyrim`, run one session at a time:
 

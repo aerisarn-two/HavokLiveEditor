@@ -122,6 +122,12 @@ sealed class Assets
 
     public void Commit(Dictionary<string,(byte[] before,byte[] after)> changes)
     {
+        void ValidateSource(string key,byte[] before)
+        {
+            if (before.Length!=0) Validate(key,Hash(before));
+            else Check(!Files.ContainsKey(key) && !File.Exists(Physical(key)),
+                       "Cannot create an existing asset: "+key);
+        }
         Check(changes.Count>0,"No changes");
         Directory.CreateDirectory(History);
         string journal=Path.Combine(History,$"{DateTime.UtcNow.Ticks}.save");
@@ -136,7 +142,7 @@ sealed class Assets
                     staged.Add(key,temp);
                     Write(temp,after);
                     Check(File.ReadAllBytes(temp).AsSpan().SequenceEqual(after),"Staging verification failed");
-                    Validate(key,Hash(before));
+                    ValidateSource(key,before);
                     log.Write(key);
                     log.Write(loose.ContainsKey(key));
                     log.Write(Hash(before));
@@ -149,7 +155,7 @@ sealed class Assets
             File.Move(journal+".tmp",journal);
             try {
                 foreach (var (key,temp) in staged) {
-                    Validate(key,Hash(changes[key].before));
+                    ValidateSource(key,changes[key].before);
                     var path=Physical(key);
                     File.Move(temp,path,loose.ContainsKey(key));
                     Check(Hash(File.ReadAllBytes(path))==Hash(changes[key].after),"Save readback failed");
@@ -176,7 +182,8 @@ sealed class Assets
                 bool exists=log.ReadBoolean();
                 string old=log.ReadString(), current=log.ReadString();
                 var before=log.ReadBytes(log.ReadInt32());
-                Check(Hash(before)==old && (exists || Hash(packed[key]())==old),"Backup or archive mismatch");
+                Check(Hash(before)==old && (exists || (before.Length==0 ? !packed.ContainsKey(key) :
+                      Hash(packed[key]())==old)),"Backup or archive mismatch");
                 if (!File.Exists(path) && !exists) continue;
                 var hash=Hash(File.ReadAllBytes(path));
                 if (exists && hash==old) continue;

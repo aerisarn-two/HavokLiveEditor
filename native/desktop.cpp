@@ -46,7 +46,7 @@ namespace {
             HleRun(memory,(fs::path(exe).parent_path()/"Data").c_str(),workspace.c_str());
             // Manifests may still be needed by Present after a successful save.
             while (!inspector::closing()) Sleep(40);
-            for (const auto* name:{"catalog.txt","hle-curves.bin","hle-animation.bin","hle-sets.bin","hle-reload.bin"}) {
+            for (const auto* name:{"catalog.txt","hle-curves.bin","hle-animation.bin","hle-sets.bin","hle-reload.bin","hle-graph.bin"}) {
                 error_code ec;
                 fs::remove(workspace/name,ec);
             }
@@ -185,7 +185,8 @@ void draw()
     else if (state==2 || state==3) ImGui::TextDisabled("Preparing project...");
     else if (!state || clips.empty()) ImGui::TextDisabled("Reading creature files...");
     else {
-        const char* names[] = {"","SpeedData","AnimationData","Attack sets","Live HKX"};
+        const char* names[] = {"SpeedData","AnimationData","Attack sets","Live HKX","Behavior"};
+        constexpr Mode modes[] = {speed,animationData,setsData,hkx,behavior};
         static bool held[256]{};
         auto press=[](int key) {
             bool down=ImGui::GetIO().MouseDrawCursor && (GetAsyncKeyState(key)&0x8000);
@@ -197,13 +198,15 @@ void draw()
             if (press(prev)) value=unsigned((value+count-1)%count);
             if (press(next)) value=unsigned((value+1)%count);
         };
-        --mode;
-        cycle(mode,hkx,VK_LEFT,VK_RIGHT);
-        ++mode;
-        for (unsigned i=1;i<=hkx;++i) {
-            if (i>1) ImGui::SameLine();
-            if (ImGui::RadioButton(names[i],mode==i)) mode=i;
+        unsigned tab=mode==behavior ? 4 : mode-1;
+        cycle(tab,size(modes),VK_LEFT,VK_RIGHT);
+        mode=modes[tab];
+        for (unsigned i=0;i<size(modes);++i) {
+            if (i) ImGui::SameLine();
+            if (ImGui::RadioButton(names[i],mode==modes[i])) mode=modes[i];
         }
+        if (mode==behavior)
+            ImGui::TextWrapped("Inspect active states and bindings. Author new attacks on stock HorseProject.");
         if (mode==hkx) {
             cycle(clip,clips.size(),VK_PRIOR,VK_NEXT);
             if (ImGui::BeginCombo("Clip",clips[clip].c_str())) {

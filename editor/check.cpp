@@ -24,10 +24,11 @@ int wmain(int argc,wchar_t** argv)
     fs::create_directory(data);
     fs::copy_file(argv[1],data/"Skyrim - Animations.bsa");
     int step=0;
-    for (int mode : {1,5,2,5,2,5,3,5,4}) {
+    for (int mode : {1,5,2,5,2,5,3,5,4,6,5,6,5,6,6,5}) {
         auto folder=root/to_string(++step);
         fs::create_directory(folder);
-        vector<uint32_t> words((control+688)/4);
+        constexpr size_t graph=control+688;
+        vector<uint32_t> words((graph+332)/4);
         auto p=reinterpret_cast<char*>(words.data());
         auto word=[&](size_t offset){ return atomic_ref(words.at(offset/4)); };
         auto wait=[&](size_t offset,int wanted) {
@@ -36,7 +37,7 @@ int wmain(int argc,wchar_t** argv)
                 if (word(control)==4 || word(offset)==4) break;
                 Sleep(20);
             }
-            cerr<<mode<<" failed @"<<offset<<" "<<(p+control+168)<<" "<<(p+animation+284)<<" "<<(p+command+16)<<"\n";
+            cerr<<mode<<" failed @"<<offset<<" "<<(p+control+168)<<" "<<(p+animation+284)<<" "<<(p+command+16)<<" "<<(p+graph+76)<<"\n";
             exit(4);
         };
         thread run([&]{ HleRun(p,data.c_str(),folder.c_str()); });
@@ -115,6 +116,33 @@ int wmain(int argc,wchar_t** argv)
         }
         if (mode==5)
             for (auto& f:fs::recursive_directory_iterator(data/"meshes")) if (f.is_regular_file()) exit(7);
+        if (mode==6) {
+            auto dir=data/"meshes/actors/horse/behaviors";
+            auto entry=dir/"horsebehavior.hkx",child=dir/"hleprobe.hkx";
+            ifstream f(folder/"hle-graph.bin",ios::binary);
+            unsigned count=0;
+            f.read(reinterpret_cast<char*>(&count),4);
+            if (!f || count!=(step==15 ? 2 : 1) || word(graph+4)!=(step!=15)) exit(20);
+            if (step!=15) {
+                word(graph+8)=(step-10)/2;
+                strcpy_s(p+graph+12,64,"HitFrame");
+                word(graph)=2;
+                wait(graph,4);
+                if (fs::exists(entry) || fs::exists(child)) exit(21);
+                strcpy_s(p+graph+12,64,"HLE_Kick");
+                if (step==14) {
+                    fs::create_directories(dir);
+                    ofstream(child)<<"external";
+                    word(graph)=2;
+                    wait(graph,4);
+                    if (fs::exists(entry) || fs::file_size(child)!=8) exit(22);
+                    fs::remove(child);
+                }
+                word(graph)=2;
+                wait(graph,3);
+                if (!fs::exists(entry) || fs::exists(child)!=(step==14)) exit(23);
+            }
+        }
         if (mode==4) {
             ifstream f(folder/"hle-reload.bin",ios::binary);
             uint32_t spec[12];

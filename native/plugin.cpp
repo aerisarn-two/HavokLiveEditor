@@ -584,10 +584,12 @@ void onMessage(SKSE::MessagingInterface::Message* message)
     }
     // Install validated call sites once, before gameplay. Editor hooks pass through
     // until the user has selected a project and its immutable manifests are ready.
-    if (desktop::bundled())
+    if (desktop::bundled()) {
+        graphtrace::install(session->debug,session->contact.draws,true);
         desktop::hooks(animation::install(session->animation,session->contact.draws,true) &&
             reload::install(session->reload,session->contact.draws,true) &&
             contact::install(session->contact,session->phase,session->motion.request,session->motion.completed));
+    }
     original = reinterpret_cast<Query>(expected);
     const auto replacement = reinterpret_cast<uintptr_t>(&query);
     session->status = REL::safe_write(slot, &replacement, sizeof(replacement), &expected, sizeof(expected)) ? 1 : 3;
@@ -606,8 +608,9 @@ bool desktop::activate(Mode mode)
         inspector::bind(::session->save);
         return inspector::loadCurves();
     }
-    if (!animation::open(::session->animation,mode==hkx ? reload::trial :
+    if (!animation::open(::session->animation,mode==behavior ? graphtrace::trial : mode==hkx ? reload::trial :
                          mode==setsData ? animation::combatTrial : 0)) return false;
+    if (mode==behavior) return graphtrace::open(selected());
     if (mode==hkx) return reload::open(::session->reload);
     if (mode==setsData) {
         if (!sets::open()) return false;
@@ -636,8 +639,10 @@ void animation::replay(uint32_t form, const char* event, uint32_t privateRequest
         if (desktop::editing()) {
             auto ref = RE::TESForm::LookupByID(form);
             if (ref && firstWord(ref)==actorTable && ref->GetFormID()==form &&
-                firstWord(reinterpret_cast<const byte*>(ref)+0x38)==address(207892))
-                static_cast<RE::Actor*>(ref)->NotifyAnimationGraph(RE::BSFixedString(name.c_str()));
+                firstWord(reinterpret_cast<const byte*>(ref)+0x38)==address(207892)) {
+                if (privateRequest) graphtrace::replayPrivate(*static_cast<RE::Actor*>(ref),privateRequest);
+                else static_cast<RE::Actor*>(ref)->NotifyAnimationGraph(RE::BSFixedString(name.c_str()));
+            }
             return;
         }
         for (unsigned i = 0; i < 2; ++i) {
@@ -839,6 +844,7 @@ void recycle()
     clearActors();
     displayNames.store(nullptr);
     movement::clearCapture();
+    graphtrace::disable();
     motion::clearCapture();
     memset(session,0,offsetof(Session,debug));
     session->magic=0x4A454C48;
@@ -934,8 +940,11 @@ void drawn()
         };
         if ((full(s.reserved,s.samples) || full(s.contact.events,s.contact.tags) ||
              full(s.limits.count,s.limits.reads) || full(s.animation.count,s.animation.samples) ||
-             full(s.reload.count,s.reload.samples)) && desktop::CaptureGate::tryRotate()) {
+             full(s.reload.count,s.reload.samples) ||
+             (animation::editor.trial==graphtrace::trial && full(s.debug.count,s.debug.signals))) &&
+            desktop::CaptureGate::tryRotate()) {
             motion::clearHistory();
+            if (animation::editor.trial==graphtrace::trial) graphtrace::clearHistory();
             reload::clearHistory();
             auto clear=[](auto& data, uint32_t count) {
                 memset(data,0,min<size_t>(count,size(data))*sizeof(data[0]));
@@ -1100,7 +1109,7 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* skse)
     if (skse->RuntimeVersion() != SKSE::RUNTIME_SSE_1_7_104) return false;
     session = openSession();
     if (!session) return false;
-    SKSE::Init(skse, {.log = false, .trampoline = animating() || desktop::bundled(), .trampolineSize = 192});
+    SKSE::Init(skse, {.log = false, .trampoline = animating() || desktop::bundled(), .trampolineSize = 256});
     const auto messages = SKSE::GetMessagingInterface();
     if (messages && messages->RegisterListener(onMessage)) return true;
     if (standalone) desktop::releaseSession();

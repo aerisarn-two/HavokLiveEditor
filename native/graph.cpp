@@ -16,6 +16,8 @@
 #include "graph.h"
 #include "motion.h"
 #include "contact.h"
+#include "desktop.h"
+#include "capture_gate.h"
 
 namespace graphtrace {
 namespace {
@@ -65,6 +67,8 @@ namespace {
     atomic_bool enabled;
     atomic_uint32_t subject;
     bool clockAvailable;
+    bool installed;
+    unsigned history;
     atomic_bool cancelStop;
     struct Gate {
         uint32_t graph, clip, expires;
@@ -97,7 +101,7 @@ namespace {
 
     bool load()
     {
-        ifstream input("hle-graph.bin",ios::binary);
+        ifstream input(desktop::file("hle-graph.bin"),ios::binary);
         auto number = [&] {
             int n=0;
             input.read(reinterpret_cast<char*>(&n),4);
@@ -205,7 +209,8 @@ namespace {
 
     void onDeactivate(Graph* graph,Context c)
     {
-        if (enabled) {
+        desktop::CaptureGate admission;
+        if (admission && enabled) {
             const auto id=motion::retire(graph);
             if (const auto form=contact::retire(id)) {
                 if (form==subject) resume();
@@ -348,7 +353,8 @@ namespace {
 
     void onApply(Machine* m,Context c,Choices* list,int key,bool a,bool b)
     {
-        if (key!=129 || !enabled) return apply(m,c,list,key,a,b);
+        desktop::CaptureGate admission;
+        if (!admission || key!=129 || !enabled) return apply(m,c,list,key,a,b);
         const auto form=actor(c);
         if (!form || form!=subject || !c->behavior || c->behavior!=c->character->behaviorGraph.get() ||
             !m->name.data() || strcmp(m->name.data(),"RootBehavior")) return apply(m,c,list,key,a,b);
@@ -373,6 +379,8 @@ namespace {
 
     void onEvent(Machine* m,Context c,const void* e)
     {
+        desktop::CaptureGate admission;
+        if (!admission) return handle(m,c,e);
         auto form=actor(c);
         if (!form || !e) return handle(m,c,e);
         Signal s{0,form,drawID(),event,owner(c->behavior),token(m),field<int>(e),m->currentStateID};
@@ -391,6 +399,8 @@ namespace {
     bool onTest(const void* expr,Context c)
     {
         const bool ok=test(expr,c);
+        desktop::CaptureGate admission;
+        if (!admission) return ok;
         if (auto form=actor(c)) {
             Signal s{0,form,drawID(),condition,owner(c->behavior),token(expr),int(ok)};
             post(s,reinterpret_cast<const char*>(field<uintptr_t>(expr,0x10)&~uintptr_t(1)));
@@ -413,8 +423,9 @@ namespace {
 
     void onGenerate(RE::hkbNode* node,Context c,const Output** inputs,Output* out,float offset)
     {
+        desktop::CaptureGate admission;
         Signal s{};
-        if (!offset && (s.actor=actor(c))) {
+        if (admission && !offset && (s.actor=actor(c))) {
             s.kind=blend;
             s.draw=drawID();
             s.owner=owner(c->behavior);
@@ -428,13 +439,13 @@ namespace {
     }
 }
 
-bool install(Capture& data,uint32_t& counter)
+bool install(Capture& data,uint32_t& counter,bool dormant)
 {
-    if (data.smoke>referenceGraph || data.clock || data.count || data.dropped || !load()) return false;
+    if (data.smoke>referenceGraph || data.clock || data.count || data.dropped || (!dormant && !load())) return false;
     if (data.smoke>=lifetime && strcmp(animation::editor.project,"HorseProject")) return false;
     capture=&data;
     draws=&counter;
-    clockAvailable=!strcmp(animation::editor.project,"HorseProject") &&
+    clockAvailable=!dormant && !strcmp(animation::editor.project,"HorseProject") &&
         (data.smoke==3 || (!data.smoke && ifstream("hle-graph-clock.request").good()));
     graphTable=REL::ID(220287).address();
     wrapperTable=REL::ID(232870).address();
@@ -471,10 +482,10 @@ bool install(Capture& data,uint32_t& counter)
                 files[3].types!=files[2].types || files[3].offsets.size()!=4) return false;
         }
     }
-    if (data.smoke==privateEdge || (!data.smoke && clockAvailable)) {
+    if (dormant || data.smoke==privateEdge || (!data.smoke && clockAvailable)) {
         apply=reinterpret_cast<Apply>(REL::ID(59382).address());
-        if (attackOne==UINT32_MAX || files.size()!=2 || files[1].events.size()!=141 ||
-            files[1].events[129]!="attackStart_Attack2" || files[1].events[41]!="attackStart_Attack1" ||
+        if ((!dormant && (attackOne==UINT32_MAX || files.size()!=2 || files[1].events.size()!=141 ||
+            files[1].events[129]!="attackStart_Attack2" || files[1].events[41]!="attackStart_Attack1")) ||
             trampoline.free_size()<32 || *reinterpret_cast<const uint8_t*>(choiceSite)!=0xe8 ||
             choiceSite+5+field<int>(reinterpret_cast<void*>(choiceSite),1)!=reinterpret_cast<uintptr_t>(apply))
             return false;
@@ -498,6 +509,43 @@ bool install(Capture& data,uint32_t& counter)
     trampoline.write_call<5>(site,onCurve);
     if (apply) trampoline.write_call<5>(choiceSite,onApply);
     if (build) trampoline.write_call<5>(buildSite,onBuild);
+    installed=true;
+    enabled=!dormant;
+    return true;
+}
+
+void clearHistory()
+{
+    if (!capture) return;
+    resume();
+    ++history;
+    // Admission is closed or rotating. A slot not published this epoch
+    // must not appear in a different actor's timeline.
+    for (auto& f:capture->frames) f.ready=0;
+    for (auto& s:capture->signals) s.ready=0;
+    capture->clock=capture->count=capture->dropped=0;
+}
+
+bool open(uint32_t form)
+{
+    if (!installed || !form || !desktop::CaptureGate::drained()) return false;
+    files.resize(1);
+    sources.resize(1);
+    for (auto& address:addresses) address=0;
+    clearHistory();
+    if (!load()) return false;
+    subject=form;
+    attackOneGraph=0;
+    attackOne=UINT32_MAX;
+    const auto& clips=animation::editor.clips;
+    for (unsigned i=0;i<clips.size();++i) {
+        if (!strcmp(clips[i].name,"Attack2")) animation::editor.watch=i;
+        if (!strcmp(clips[i].name,"Attack1")) attackOne=i;
+    }
+    clockAvailable=desktop::state()->graph.stock && files.size()==2 &&
+        files[1].root=="HorseRootBehavior" && files[1].events.size()==141 &&
+        files[1].events[129]=="attackStart_Attack2" && files[1].events[41]=="attackStart_Attack1" &&
+        attackOne!=UINT32_MAX && animation::editor.watch!=UINT32_MAX;
     enabled=true;
     return true;
 }
@@ -527,6 +575,7 @@ void observe(const Graph& graph,uint32_t form,uint32_t slot,uint32_t graphID,uin
 #endif
     if (strcmp(w->projectName.c_str(),animation::editor.project)) return;
     auto& f=capture->frames[slot];
+    f.count=f.words=f.omitted=0;
     f.actor=form;
     f.graph=graphID;
     f.step=step;
@@ -549,6 +598,7 @@ void observe(const Graph& graph,uint32_t form,uint32_t slot,uint32_t graphID,uin
         auto orig=info.nodeTemplate, clone=info.nodeClone;
         if (!orig || !clone || f.count>=size(f.nodes)) { ++f.omitted; continue; }
         auto& n=f.nodes[f.count++];
+        n={};
         n.original=token(orig);
         n.clone=token(clone);
         n.id=orig->id;
@@ -1066,7 +1116,7 @@ namespace {
 
     void edgePanel(const Frame& live,bool following)
     {
-        if (!apply || live.actor!=subject || gate.load()) return;
+        if (!apply || (desktop::bundled() && !clockAvailable) || live.actor!=subject || gate.load()) return;
         if (auto edit=request.load()) {
             if (live.draw>=edit->expires || (!capture->smoke && ImGui::Button("Cancel private preview")))
                 request.compare_exchange_strong(edit,nullptr);
@@ -1085,6 +1135,42 @@ namespace {
             }
             return;
         }
+    }
+
+    void authorPanel(const Frame& live)
+    {
+        if (!desktop::bundled() || live.actor!=subject || !live.owner) return;
+        auto& box=desktop::state()->graph;
+        const auto state=atomic_ref(box.state).load();
+        if (!box.stock) {
+            const auto& events=files[live.owner].events;
+            if (events.size()>=142 && events[141].starts_with("HLE_") &&
+                files[live.owner].root=="HorseRootBehavior" &&
+                ImGui::Button(("Replay "+events[141]).c_str()))
+                animation::replay(live.actor,events[141].c_str());
+            return;
+        }
+        if (state==2) { ImGui::TextDisabled("Validating behavior..."); return; }
+        if (state>=3) ImGui::TextWrapped("%s",box.message);
+        if (state==3 || !ImGui::CollapsingHeader("New Attack2 action")) return;
+        if (!*box.action) strcpy_s(box.action,"HLE_Attack2");
+        int kind=int(box.kind);
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::Combo("##branch",&kind,"Transition only\0Nested state + hit event\0Referenced state + hit event\0"))
+            box.kind=kind;
+        ImGui::Text("Input: %s",box.action);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Paste name")) {
+            const char* text=ImGui::GetClipboardText();
+            if (text && strlen(text)<sizeof(box.action)) strcpy_s(box.action,text);
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Reset")) strcpy_s(box.action,"HLE_Attack2");
+        ImGui::Text("Root 0 > 21 / %d    Attack2   slot 1",kind ? 2 : 1);
+        if (kind) ImGui::TextWrapped("HitFrame sends %s_Hit.",box.action);
+        ImGui::TextWrapped("Shared: HorseBehavior.hkx%s. Restart to use the new action.",
+            kind==2 ? " + HLEProbe.hkx" : "");
+        if (ImGui::Button("Save shared behavior")) atomic_ref(box.state).store(2);
     }
 
     void clockPanel(const Frame& live,const vector<const Frame*>& timeline)
@@ -1126,10 +1212,11 @@ void draw(uint32_t form,uint32_t slot)
     if (!enabled || slot>=size(capture->frames)) return;
     auto& latest=capture->frames[slot];
     if (!atomic_ref(latest.ready).load() || latest.actor!=form) return;
-    static uint32_t lastActor,lastGraph;
+    static uint32_t lastActor,lastGraph,lastHistory;
     static int held=-1;
     static Breakpoint watch;
-    if (lastActor!=form || lastGraph!=latest.graph) {
+    if (lastHistory!=history || lastActor!=form || lastGraph!=latest.graph) {
+        lastHistory=history;
         resume();
         lastActor=form;
         lastGraph=latest.graph;
@@ -1179,6 +1266,7 @@ void draw(uint32_t form,uint32_t slot)
     watch.menu(latest);
     clockPanel(latest,timeline);
     edgePanel(latest,held<0);
+    authorPanel(latest);
     if (watch.hit && held>=0) ImGui::TextColored(amber,"Trace breakpoint   /   game continues");
     const auto drops=atomic_ref(capture->dropped).load();
     if (drops) ImGui::TextColored(amber,"%u dropped observations",drops);

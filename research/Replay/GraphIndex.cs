@@ -4,6 +4,7 @@ using HKX2;
 
 static class GraphIndex
 {
+#if !IN_GAME
     // Stock archive probe. A synchronized child slot is not a bone map.
     public static void Paired(string path, byte[] bytes, byte[] driver, byte[] partner)
     {
@@ -48,9 +49,35 @@ static class GraphIndex
         Console.WriteLine(JsonSerializer.Serialize(graphs));
     }
 
+    public static void Project(string project, Dictionary<string, Func<byte[]>> files, Dictionary<string, string> sources)
+    {
+        var p = Walk(project,files);
+        string? Origin(string path) => files.ContainsKey(path)
+            ? sources.GetValueOrDefault(path, "Skyrim - Animations.bsa") : null;
+        var slots = p.Slots.Select((path,index) => new { index,path,available=files.ContainsKey(path),origin=Origin(path) });
+        var byPath = slots.ToLookup(s => s.path, s => s.index);
+        object Binding(hkbClipGenerator clip)
+        {
+            string? path = string.IsNullOrEmpty(clip.m_animationName) ? null : p.Relative(clip.m_animationName);
+            int[] candidates = path == null ? [] : byPath[path].ToArray();
+            return new { path, slots = candidates, origin = path == null ? null : Origin(path) };
+        }
+        Console.WriteLine(JsonSerializer.Serialize(new {
+            project=p.Project, character=p.Character, rig=p.Rig, bones=p.Bones,
+            origins=p.Hashes.Keys.ToDictionary(k=>k,Origin), entry=p.Graphs[0].Path, hashes=p.Hashes,
+            slots, references=p.References, graphs=p.Graphs.Select(g=>Describe(g.Path,g.Pack,g.Graph,Binding))
+        }));
+    }
+#endif
+
+    internal record Behavior(string Path, EventSources.Pack Pack, hkbBehaviorGraph Graph);
+    internal record Reference(string path,uint offset,string target);
+    internal record Layout(string Project,string Character,string Rig,int Bones,string[] Slots,
+        Dictionary<string,string> Hashes,List<Reference> References,List<Behavior> Graphs,Func<string,string> Relative);
+
     // Follow the character's entry point, not the contents of a directory.
     // All keys address the resolved asset map; never open a path from an HKX.
-    public static void Project(string project, Dictionary<string, Func<byte[]>> files, Dictionary<string, string> sources)
+    internal static Layout Walk(string project, Dictionary<string, Func<byte[]>> files)
     {
         string Key(string name)
         {
@@ -93,26 +120,11 @@ static class GraphIndex
         string entry = Relative(strings.m_behaviorFilename);
         string rig = Relative(strings.m_rigName);
         var skeleton = Read(rig).Objects.Values.OfType<hkaAnimationContainer>().Single().m_skeletons.First();
-        string? Origin(string path) => files.ContainsKey(path)
-            ? sources.GetValueOrDefault(path, "Skyrim - Animations.bsa") : null;
-        var slots = strings.m_animationNames.Select((name, index) =>
-        {
-            var path = Relative(name);
-            return new { index, path, available = files.ContainsKey(path), origin = Origin(path) };
-        }).ToArray();
-        var byPath = slots.ToLookup(s => s.path, s => s.index);
-        object Binding(hkbClipGenerator clip)
-        {
-            // Binding indices belong to the character, including for clips
-            // in a referenced behavior. Keep ambiguous slots explicit.
-            string? path = string.IsNullOrEmpty(clip.m_animationName) ? null : Relative(clip.m_animationName);
-            int[] candidates = path == null ? [] : byPath[path].ToArray();
-            return new { path, slots = candidates, origin = path == null ? null : Origin(path) };
-        }
-        var graphs = new List<object>();
+        var slots = strings.m_animationNames.Select(Relative).ToArray();
+        var graphs = new List<Behavior>();
         var active = new HashSet<string>();
         var visited = new HashSet<string>();
-        var references = new List<object>();
+        var references = new List<Reference>();
         void Visit(string path)
         {
             if (active.Contains(path)) throw new InvalidDataException($"Behavior reference cycle: {path}");
@@ -123,7 +135,7 @@ static class GraphIndex
             var graph = pack.Objects.Values.OfType<hkbBehaviorGraph>().SingleOrDefault();
             if (graph?.m_rootGenerator == null || graph.m_data?.m_stringData == null)
                 throw new InvalidDataException($"Missing behavior root: {path}");
-            graphs.Add(Describe(path, pack, graph, Binding));
+            graphs.Add(new(path,pack,graph));
             var seen = new HashSet<IHavokObject>(ReferenceEqualityComparer.Instance);
             var todo = new Stack<IHavokObject>();
             todo.Push(graph.m_rootGenerator);
@@ -134,7 +146,7 @@ static class GraphIndex
                 {
                     string target = Relative(reference.m_behaviorName);
                     var offset = pack.Objects.Single(x => ReferenceEquals(x.Value, node)).Key;
-                    references.Add(new { path, offset, target });
+                    references.Add(new(path,offset,target));
                     Visit(target);
                     continue;
                 }
@@ -143,22 +155,10 @@ static class GraphIndex
             active.Remove(path);
         }
         Visit(entry);
-        var origins = hashes.Keys.ToDictionary(k => k, Origin);
-        Console.WriteLine(JsonSerializer.Serialize(new
-        {
-            project,
-            character,
-            rig,
-            bones = skeleton.m_bones.Count,
-            origins,
-            entry,
-            hashes,
-            slots,
-            references,
-            graphs
-        }));
+        return new(project,character,rig,skeleton.m_bones.Count,slots,hashes,references,graphs,Relative);
     }
 
+#if !IN_GAME
     static object Describe(string path, EventSources.Pack pack, hkbBehaviorGraph graph,
                            Func<hkbClipGenerator, object>? binding = null)
     {
@@ -279,4 +279,5 @@ static class GraphIndex
             nodes
         };
     }
+#endif
 }

@@ -11,6 +11,7 @@
     <DefineConstants>$(DefineConstants);IN_GAME</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../research/Replay/GraphIndex.cs;../research/Replay/GraphFixture.cs" />
     <Compile Include="../research/Replay/SpeedPatch.cs;../research/Replay/RuntimeSpeed.cs;../research/Replay/AnimationPatch.cs;../research/Replay/SetPatch.cs;../research/Replay/EventSources.cs" />
     <PackageReference Include="HKSK" Version="2.11.0" />
     <PackageReference Include="Mopper.Native" Version="2.1.1" ExcludeAssets="all" />

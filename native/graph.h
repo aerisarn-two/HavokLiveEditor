@@ -42,7 +42,9 @@ namespace graphtrace {
         Signal signals[16384];
     };
     static_assert(sizeof(Node)==32 && sizeof(Frame)==5156 && sizeof(Signal)==144);
-    bool install(Capture&,uint32_t& draws);
+    bool install(Capture&,uint32_t& draws,bool dormant=false);
+    bool open(uint32_t form);
+    void clearHistory();
     float timestep(const RE::hkbBehaviorGraph&,uint32_t graph,float dt);
     void target(uint32_t form);
     uint32_t watchedClip(uint32_t graph,uint32_t fallback);
