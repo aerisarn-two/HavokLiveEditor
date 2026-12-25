@@ -12,6 +12,8 @@ Tune a creature’s gait, adjust when an attack lands, or replace an animation w
 
 **Development build:** [Behavior](docs/graph-debugger.md) opens a live graph from the selected actor. Inspect state changes, events, bindings and variables. Stock HorseProject supports a one-shot transition preview and shared authoring of an additional Attack2 action.
 
+[Live HKX](docs/manual.md#edit-the-pose-in-blender) exchanges baked poses with Blender. In SpeedData, **Stride calibration** measures recent strides on stock dog, wolf and horse rigs and suggests a point only when all three contact estimates improve.
+
 ## Install
 
 1. Install [SKSE64 2.3.1](https://skse.silverlock.org/), [Address Library for SKSE Plugins v13](https://www.nexusmods.com/skyrimspecialedition/mods/32444) and the [Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).

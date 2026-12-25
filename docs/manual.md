@@ -205,6 +205,19 @@ You can switch between first and third person to check the pose from another ang
 
 After loading a save, reopen **F10 → F6** and select the actor and clip again. Use the new **Watcher** path. A binding number belongs to the current character file, so match the clip by name when comparing two setups.
 
+### Edit the pose in Blender
+
+**Development build.** After the original finishes exporting, click **Export pose FBX**. Use the `.fbx` next to the working HKX. The FBX holds a hierarchy of animated **empties** so Blender can preserve each joint’s local axes.
+
+1. Start an empty scene. Set **Unit Scale** to **0.01** and the frame rate to **30 fps**. Import with **FBX** and set the animation offset to **0**. Set the scene range to the first and last keys. For HorseProject Attack2 use **0–40**.
+2. Select the empty whose name ends in `Horse_COM`. Try a small change to local Z on a few keys. Keep the names, parenting and scale. Leave the working HKX alone while editing the FBX.
+3. Export over that FBX. Include **Empty** only. Choose **Y Forward**, **Z Up**, **Apply Scalings → FBX Units Scale**. Bake animation with **Sampling Rate 1**, **Simplify 0**, **NLA Strips** and **All Actions** off.
+4. Click **Import pose FBX**, then **F7**. Compare the same frame with **F8**. Repeat steps 2–4 as needed. Import writes the pose into the working HKX; duration, events, float tracks and extracted motion come from the HKX. **Save shared HKX** is the separate disk change for all users.
+
+This exchange supports normal 30 fps clips up to 120 seconds and rigs up to 256 bones. A changed working HKX requires a fresh export in a new Live HKX session.
+
+![Imported Blender edit at 0.683 s. The selected horse is seven units higher than the control.](../screenshots/creature-guide/pose-fbx.png)
+
 ## 8 · Check a replacement and save it
 
 The safest first edit is a small pose change with the original duration, track layout and events. Change timing only after that file plays correctly.
@@ -236,7 +249,20 @@ After confirming the target sampled the current revision, click **Save shared HK
 
 After restarting with the edit saved, both horses read **110.554**. **Original** means the clip Skyrim loaded at launch, which now includes the shared change.
 
-## 8A · Follow an attack through the behavior graph
+## 8A · Measure a steady gait
+
+**Development build.** Open **F6 → SpeedData** on a stock dog, wolf or horse. Choose a forward curve and an interior point. For example, on a dog select state 30, heading 0, point 4. Its target speed (Y) is about 55.48 units per second.
+
+1. Watch the animal move straight on level ground near that goal for at least three loops. Open **Stride calibration** and click **Measure recent strides**. If it cannot find a steady run, check for turns, mixed clips or a changed pace.
+2. Scrub **Update**. The four markers show foot height and the last joint when available. Green indicates estimated support. An asterisk marks a foot projected from its parent bone. The IK mask follows the driver's leg order. Zero reported legs means no active driver was observed.
+3. Compare measured drift with the estimate for the suggested X. The estimate assumes the same travel speed and a different animation rate. **Preview measured fit** is available only if all three contact estimates improve and the current draft is clean. Use F8 to compare or Undo to revert.
+4. To keep the point, use **Save to SpeedData**. After restarting, repeat the same route at the same pace. Compare the world speed, clip clock and measured drift. A smaller predicted number alone does not confirm an improvement.
+
+![DogProject after reloading the saved curve, with foot markers and measured drift](../screenshots/creature-guide/dog-cold.png)
+
+In this example, X went from 71.5 to 71.2. After restart the dog still moved at 55.16 units/s. The middle estimate fell from 10.65 to 10.31 units/s. The panel found no further consistent gain.
+
+## 8B · Follow an attack through the behavior graph
 
 **Development build only.** Select a creature and open **F6 → Behavior**. The graph decides which animation plays. **States** shows the active branches and the clip’s binding, its slot in the character’s animation list. **Source** identifies the behavior file behind each node.
 

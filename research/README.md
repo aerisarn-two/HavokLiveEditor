@@ -3016,6 +3016,51 @@ editor, not the synchronized action. The release DLL does not activate
 the horse or artificially delay the restoration. 117 research tests and
 the strengthened first-blend and origin controls passed.
 
+### Calibration and pose exchange (AE 1.7.104)
+
+DogProject, state 30, heading 0, point 4, Y 55.48225, X 71.5 → 71.2.
+`stride_course.py --single DogProject --pair 30 4 --saved` and again
+with `--repeat` replay the recorded stock/preview pairs after a shared
+write to disposable Data without a SpeedData overlay. The MOVT pace
+control stays on. Both verified readback and rollback. The first attempt
+without a fixed step found no comparable window. Fixed step results,
+WalkForward slot 63, 1.2 s:
+
+| Cold trial | World u/s | Clock | Stock drift at 12/18/24% | Saved drift | Saved minus predicted (18%) |
+|---|---:|---:|---|---|---:|
+| `69c14279…` | 55.4573 | .71546 | 9.199 / 10.702 / 10.831 | 8.291 / 10.072 / 10.263 | −.063 |
+| `5c2f1dca…` | 55.4578 | .71546 | 9.175 / 10.535 / 10.757 | 8.232 / 10.096 / 10.264 | −.039 |
+
+Error reports `7f2ae6b3…` and `e7569013…`; repeat Debug `8dc62ac8…`.
+Offline model 10.774 → 10.135 u/s. The in-game fitter uses actual limb
+velocities. Trim 2% at each end of the height distribution: one late
+IK outlier otherwise moved the floor. `test_calibration.cpp` on both
+371/475-update windows from `calibration.py` and `--repeat` proposed
+71.2. Wrong duration, clock, graph, binding, update, teleport and flat
+foot controls rejected. Compare the wrap step against binding duration.
+
+The first UI test dereferenced an inactive project pointer. Use the
+picker's project during activation. Fixture `0554ac1b…`, FF000803:
+302 updates, 55.166 u/s, .74253x, 10.650 → predicted 10.095. The
+explicit save matched the cold file byte for byte
+(`7830faa0321344aad09e7b1708c472aca81698cf390734274f2c070f32d7eb0d`).
+Cold fixture `a49427e7…`, FF000806: 305 updates, 55.163 u/s, .71070x,
+10.314 u/s, residual +.219. No further consistent improvement.
+These are estimated low-foot velocities, not physical collision tests.
+
+HorseProject Attack2: Blender 5.2.5 imported 53 animated empties, frames
+0–40. Unedited return max position error .0000194 and quaternion
+`1−|dot|` error .00000024. Changing Horse_COM Z by 7 affected 41 samples.
+LeanMeshIO's reflective `Marshal.SizeOf` initially failed in NativeAOT;
+root the primitive descriptors. The first held test key imported three
+times. Single press fixture `e72d176f…`, FF000807 and FF000816, draw
+406, .68333 s: sample Z 110.805/103.805, scene Z 110.554/103.554.
+F8 restored identical samples. The test driver ran Blender separately;
+the DLL exchanges files and never starts Blender. Final axis/unit checks
+passed the edited Blender file and 20-stage archive test, including
+truncation, stale HKX, import, save and rollback (`Editor.lib` `812c492d…`,
+Release `607a0bc3…`).
+
 ### Deferred calibration experiments
 
 Test a longer straight path, isolate the 0/0.05 heading boundary under

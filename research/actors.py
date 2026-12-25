@@ -211,7 +211,7 @@ def capture(args, name, writer=None, cold=False, *, gait=None, rigs=None, animat
     save_name = "HLEGraph"+uuid4().hex[:16] if graph and graph.smoke in ("world","cross-save") else None
     with sandbox() as session, test_cell(loose=bool(writer or animation), cell=cell,
                                           gait=bool(gait or animation),save_name=save_name,
-                                          fixed_step=bool((reload and args.reload_smoke=="event") or
+                                          fixed_step=bool((cold and gait and rigs) or (reload and args.reload_smoke=="event") or
                                                           (graph and (graph.clock or args.graph_smoke)))), ExitStack() as stack:
         if animation:
             if graph:
@@ -241,7 +241,8 @@ def capture(args, name, writer=None, cold=False, *, gait=None, rigs=None, animat
                 stack.enter_context(writer.serve(session))
         plan = stage_curves(writer.source if writer else None)
         if gait:
-            require(not writer and not args.curve_smoke, "Gait trial requires natural queries and no save target")
+            require((not writer or (cold and rigs and writer.loose and not args.preview)) and
+                    not args.curve_smoke, "Gait trial requires natural queries and no save target")
             (GAME / ("hle-gait-stock.request" if args.stock else "hle-gait.request")).touch()
             struct.pack_into("<I", session, CONTACT+TRIAL.size-4, 2435 if rigs else 2434)
             struct.pack_into("<f", session, CONTACT+16, args.fraction)

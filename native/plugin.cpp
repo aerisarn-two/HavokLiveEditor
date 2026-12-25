@@ -23,6 +23,8 @@
 #include "graph.h"
 #include "desktop.h"
 #include "capture_gate.h"
+#include "calibration.h"
+#include <fstream>
 
 bool measureProjects();
 
@@ -616,6 +618,17 @@ bool desktop::activate(Mode mode)
     if (expired || !ready || !standalone || atomic_ref(::session->motion.completed).load()) return false;
     if (mode==speed) {
         inspector::bind(::session->save);
+        std::ifstream input(file("hle-markers.bin"),std::ios::binary);
+        auto& rig=::session->supports.rigs[0];
+        if (input.read(reinterpret_cast<char*>(&rig),offsetof(contact::Rig,markers)+4*sizeof(contact::Marker))) {
+            if (rig.project[31] || strcmp(rig.project,state()->project)) return false;
+            for (auto& m:rig.markers) {
+                if (m.name[63] || m.parent[63]) return false;
+                for (auto n:m.offset) if (!std::isfinite(n) || std::abs(n)>1000) return false;
+            }
+            contact::bind(::session->supports);
+            ::session->contact.key=2435;
+        }
         return inspector::loadCurves();
     }
     if (!animation::open(::session->animation,mode==behavior ? graphtrace::trial : mode==hkx ? reload::trial :
@@ -847,6 +860,42 @@ bool isStandalone() { return standalone; }
 bool captureAvailable() { return ready && !expired; }
 bool closing() { return expired; }
 
+bool hasMarkers() { return standalone && session->contact.key==2435; }
+
+bool stride(const ActorRow& row,calibration::Frame& sample,unsigned& slot)
+{
+    if (!hasMarkers() || row.form!=desktop::selected()) return false;
+    // At graph update N the scene still contains pose N-1. Read the
+    // latest complete pair, never combine a new clock with an old foot.
+    while (slot) {
+        const auto j=slot--;
+        auto& m=session->motion.frames[j-1];
+        if (!atomic_ref(m.ready).load() || m.graph!=row.graph) continue;
+        const auto& q=session->samples[j-1];
+        if (q.form!=row.form || q.gate!=1 || q.goal<10 ||
+            !(q.direction==0 || (q.direction>=.9999f && q.direction<1)) ||
+            m.ladder!=2 || m.before!=m.parameter || m.after!=q.effective ||
+            !atomic_ref(m.output.ready).load() || m.endWeight!=m.output.weight ||
+            !atomic_ref(session->contact.poses[j-1].ready).load()) return false;
+        const auto& a=m.clips[0]; const auto& b=m.clips[1];
+        const auto& pose=session->supports.frames[j-1];
+        if (a.binding!=b.binding || !(a.knot<b.knot && std::abs(a.localTime-b.localTime)<.0001f &&
+            std::abs((m.parameter-a.knot)/(b.knot-a.knot)-m.endWeight)<.00001f) ||
+            (pose.direct|pose.projected)!=15 || (pose.direct&pose.projected)) return false;
+        sample={m.graph,m.step,b.binding,pose.direct,q.state,q.goal,q.effective,m.parameter,b.localTime,
+                m.timestep,a.knot,b.knot,a.playback,b.playback,motion::loopDuration(j-1)};
+        memcpy(&sample.root,m.position,sizeof(sample.root));
+        memcpy(sample.feet,pose.xyz,sizeof(sample.feet));
+        memcpy(sample.parents,pose.xyz+4,sizeof(sample.parents));
+        const unsigned flags=session->contact.poses[j-1].flags;
+        sample.joints=flags&15;
+        sample.ik=(flags>>8)&255;
+        sample.planted=flags>>16;
+        return true;
+    }
+    return false;
+}
+
 void recycle()
 {
     // Called on Present with admission closed, callbacks drained and the
@@ -962,6 +1011,10 @@ void drawn()
             };
             clear(s.samples,s.reserved);
             clear(s.motion.frames,s.reserved);
+            if (s.contact.key==2435) {
+                clear(s.contact.poses,s.reserved);
+                clear(s.supports.frames,s.reserved);
+            }
             clear(s.applied,s.reserved);
             clear(s.revisions,s.reserved);
             if (animation::editor.capture) clear(s.animation.live,s.reserved);

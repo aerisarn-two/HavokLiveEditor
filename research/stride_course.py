@@ -56,7 +56,7 @@ def markers(rigs, project):
     return result
 
 
-def course(batch, projects, rigs, fit=None, preview=False, pace=0):
+def course(batch, projects, rigs, fit=None, preview=False, pace=0, *, saved=None):
     name = f"stride-{batch}"
     args = argparse.Namespace(project=projects[0], creatures=None, curve_smoke=False, gallery=False,
                               stock=True, stop_path=False, screenshot=preview, smoke=False,
@@ -64,7 +64,8 @@ def course(batch, projects, rigs, fit=None, preview=False, pace=0):
     target = projects[0] if fit or pace else next(p for p in ("ChickenProject", "HareProject", "HighlandCowProject")
                                                  if p not in projects)
     print(name, projects, flush=True)
-    capture(args, name, gait=target, rigs={p: markers(rigs, p) for p in projects})
+    capture(args, name, writer=saved, cold=saved is not None, gait=target,
+            rigs={p: markers(rigs, p) for p in projects})
     replay_capture(name)
     if fit:
         rows = list(map(json.loads, (OUT/(name+".jsonl")).read_text().splitlines()))
@@ -99,10 +100,15 @@ if __name__ == "__main__":
     parser.add_argument("--repeat", action="store_true", help="keep a second A/B pair")
     parser.add_argument("--walks", action="store_true", help="isolated walk trials for stable slow/normal pairs")
     parser.add_argument("--pair", nargs=2, type=int, metavar=("STATE", "POINT"))
+    parser.add_argument("--saved", action="store_true", help="repeat a recorded pair after a disposable shared save")
     args = parser.parse_args()
     rigs = json.loads((OUT/"stride-rigs.json").read_bytes())
     require(set(rigs) == FEET.keys() | OTHER.keys(), "Unknown project inventory")
-    if args.walks:
+    if args.saved:
+        require(args.single and args.pair and not args.walks,"--saved requires --single PROJECT --pair STATE POINT")
+        from calibration import saved_course
+        saved_course(args.single,*args.pair,rigs,repeat=args.repeat)
+    elif args.walks:
         inventory = json.loads((OUT/"stance.json").read_bytes())["projects"]
         for project, pace in walk_paces(rigs, inventory):
             if not args.single or project == args.single:

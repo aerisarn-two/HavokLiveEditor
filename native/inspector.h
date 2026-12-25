@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include "movement.h"
+namespace calibration { struct Frame; }
 
 namespace inspector {
     struct Point { float x, y; };
@@ -53,6 +54,8 @@ namespace inspector {
     void clearActors();
     bool captureActive(bool start, bool stop);
     bool snapshot(Snapshot& data);
+    bool stride(const ActorRow& row,calibration::Frame& sample,unsigned& slot);
+    bool hasMarkers();
     void submit(const Controls& controls);
     void drawn();
     void finishSurvey();

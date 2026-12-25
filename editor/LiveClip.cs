@@ -27,8 +27,9 @@ sealed unsafe partial class Editor
         var projectData=ReadFile(FileKey(Stem+".hkx")).Objects.Values.OfType<hkbProjectData>().Single();
         var character=ReadFile(FileKey(projectData.m_stringData!.m_characterFilenames.First()))
             .Objects.Values.OfType<hkbCharacterStringData>().Single();
-        var bones=ReadFile(FileKey(character.m_rigName)).Objects.Values.OfType<hkaAnimationContainer>()
-            .Single().m_skeletons.First().m_bones;
+        var skeleton=ReadFile(FileKey(character.m_rigName)).Objects.Values.OfType<hkaAnimationContainer>()
+            .Single().m_skeletons.First();
+        var bones=skeleton.m_bones;
         var slot=character.m_animationNames.Select((s,i)=>(s,i)).Single(p=>FileKey(p.s)==key).i;
         var source=assets.Files[key]();
         var pack=new Pack(source);
@@ -170,6 +171,11 @@ sealed unsafe partial class Editor
         Validate(current);
         using (var output=File.Open(path,FileMode.CreateNew)) output.Write(current);
         long stamp=File.GetLastWriteTimeUtc(path).Ticks;
+        const int exchange=Control+1020;
+        string fbx=Path.ChangeExtension(path,".fbx");
+        PoseFbx? pose=null;
+        byte[]? last=null;
+        Publish(exchange,1);
         Publish(Export,0);
         int serial=0;
         bool valid=false;
@@ -193,6 +199,51 @@ sealed unsafe partial class Editor
                 }
             }
             Thread.Sleep(60);
+            int operation=Read(exchange);
+            if (operation is 2 or 3 && serial==Read(ReloadBox+4)) {
+                try {
+                    Check(Read(Command) is 0 or 1,"Finish or dismiss the save first");
+                    void Unchanged() {
+                        var file=new FileInfo(path);
+                        Check(file.Exists && file.LinkTarget==null && file.Length==current.Length &&
+                              File.ReadAllBytes(path).AsSpan().SequenceEqual(current),"Working HKX changed");
+                    }
+                    Unchanged();
+                    if (operation==2) {
+                        var candidate=new PoseFbx(skeleton,current);
+                        var stream=File.Open(fbx,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+                        try { using (stream) candidate.Export(stream); }
+                        catch { File.Delete(fbx); throw; }
+                        pose=candidate;
+                        last=current;
+                        Label(memory+exchange+4,256,"Edit in Blender, then export over "+Path.GetFileName(fbx));
+                    } else {
+                        Check(last==current && pose!=null,"HKX revision changed. Reopen Live HKX to export again.");
+                        Check(new FileInfo(fbx).LinkTarget==null,"Cannot import linked FBX");
+                        byte[] changed;
+                        using (var stream=File.Open(fbx,FileMode.Open,FileAccess.Read,FileShare.Read))
+                            changed=pose!.Import(stream);
+                        Validate(changed);
+                        string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+                        var output=File.Open(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+                        try {
+                            using (output) output.Write(changed);
+                            Unchanged();
+                            Check(Read(Done)==0,"Session closed");
+                            File.Move(temp,path,true);
+                        } finally { File.Delete(temp); }
+                        current=last=changed;
+                        valid=true;
+                        stamp=File.GetLastWriteTimeUtc(path).Ticks;
+                        Word(ReloadBox+8)=1;
+                        Publish(ReloadBox,++serial);
+                        Label(memory+exchange+4,256,$"Imported pose revision {serial}. Replay to check it.");
+                    }
+                } catch (Exception e) {
+                    Label(memory+exchange+4,256,e.Message);
+                }
+                Publish(exchange,pose==null ? 1 : 4);
+            }
             long next=File.GetLastWriteTimeUtc(path).Ticks;
             if (next==stamp || serial!=Read(ReloadBox+4)) continue;
             try {

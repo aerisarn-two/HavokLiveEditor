@@ -127,7 +127,7 @@ namespace {
         return nullptr;
     }
 
-    void supports(const RE::BShkbAnimationGraph& wrapper, const Rig& rig, Support& result)
+    void supports(const RE::BShkbAnimationGraph& wrapper, const Rig& rig, Support& result, Pose& pose)
     {
         const auto& nodes = wrapper.boneNodes;
         if (!nodes.data() || nodes.size() > 1024 || nodes.size() > nodes.capacity()) return;
@@ -144,13 +144,27 @@ namespace {
                     memcpy(result.xyz[i], &node->world.translate, sizeof(result.xyz[i]));
                     result.direct |= bit;
                     result.projected &= ~bit;
-                } else if (!(result.direct & bit) && !strncmp(name, m.parent, sizeof(m.parent))) {
+                } else if (!strncmp(name, m.parent, sizeof(m.parent))) {
+                    if (capture->mode==4 && i<4) {
+                        memcpy(result.xyz[4+i],&node->world.translate,sizeof(result.xyz[4+i]));
+                        pose.flags|=bit;
+                    }
+                    if (result.direct & bit) continue;
                     const auto p = node->world * RE::NiPoint3(m.offset[0], m.offset[1], m.offset[2]);
                     memcpy(result.xyz[i], &p, sizeof(result.xyz[i]));
                     result.projected |= bit;
                 }
             }
         }
+        if (capture->mode!=4) return;
+        auto driver=wrapper.characterInstance.footIkDriver.get();
+        if (!driver || read<uintptr_t>(driver)!=driverTable || driver->disableFootIk ||
+            !driver->internalLegData.data()) return;
+        const auto count=driver->internalLegData.size();
+        if (count<1 || count>8 || count>driver->internalLegData.capacity()) return;
+        pose.flags|=unsigned(count)<<8;
+        for (int i=0;i<count;++i)
+            if (driver->internalLegData[i].isPlantedMS) pose.flags|=1u<<(16+i);
     }
 
     void bones(const RE::BShkbAnimationGraph& wrapper, Pose& pose)
@@ -212,7 +226,8 @@ void observeActor(const RE::BShkbAnimationGraph& wrapper, uint32_t slot, uint32_
     if (!capture || (capture->mode != 4 && capture->mode != 7) || disabled || atomic_ref(*completed).load() != 1 ||
         atomic_ref(capture->done).load() || !graph || graph > size(tracks) ||
         !strcmp(wrapper.projectName.c_str(), "FirstPerson")) return;
-    const auto rig = capture->mode == 7 && capture->key == 2435 ? rigFor(wrapper) : nullptr;
+    const auto rig = survey && capture->key == 2435 ? rigFor(wrapper) : nullptr;
+    if (capture->mode==4 && capture->key==2435 && !rig) return;
     if (capture->mode == 7 && capture->key != 2436 && !rig &&
         (capture->key != 2434 || strcmp(wrapper.projectName.c_str(), "HorseProject"))) return;
     auto& track = tracks[graph-1];
@@ -220,14 +235,14 @@ void observeActor(const RE::BShkbAnimationGraph& wrapper, uint32_t slot, uint32_
     const auto previous = track.latest.exchange(UINT32_MAX);
     if (capture->key != 2436 && previous != UINT32_MAX && track.form == form && step == track.step + 1) {
         auto& pose = capture->poses[previous];
-        if (rig) supports(wrapper, *rig, survey->frames[previous]);
+        if (rig) supports(wrapper, *rig, survey->frames[previous],pose);
         else bones(wrapper, pose);
         atomic_ref(pose.ready).store(1);
     }
     track.step = step;
     track.form = form;
     track.latest = slot;
-    if (capture->key!=2436 && wrapper.holder == *player && slot >= 7400) finish(1);
+    if (capture->mode==7 && capture->key!=2436 && wrapper.holder == *player && slot >= 7400) finish(1);
 }
 
 void observe(const RE::BShkbAnimationGraph& wrapper, uint32_t slot, uint32_t graph, uint32_t step,

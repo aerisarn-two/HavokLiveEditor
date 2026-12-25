@@ -594,6 +594,13 @@ void draw(uint32_t selected,bool eligible,bool toggle,bool replay)
         if (atomic_ref(ui->state).load()==4) ImGui::TextWrapped("%s",ui->message);
         else if (total) ImGui::Text("Play the clip to export: %u / %u",atomic_ref(ui->filled).load(),total);
         else if (!edit) ImGui::TextDisabled("Edit the exported interleaved file and save it here.");
+        const auto fbx=atomic_ref(ui->fbx).load();
+        if (fbx==1 || fbx==4) {
+            const auto state=atomic_ref(capture->status).load();
+            if (state<=1 && ImGui::SmallButton(fbx==1 ? "Export pose FBX" : "Import pose FBX"))
+                atomic_ref(ui->fbx).store(fbx==1 ? 2 : 3);
+            else if (*ui->exchange) ImGui::TextWrapped("%s",ui->exchange);
+        } else if (fbx) ImGui::TextDisabled("Converting pose...");
     } else ImGui::TextWrapped("%s",spec.watch);
     if (edit && edit->overridePose) {
         ImGui::Text("Revision %u  %s  %.3fs  %u frames",edit->serial,
@@ -620,7 +627,9 @@ void draw(uint32_t selected,bool eligible,bool toggle,bool replay)
         ImGui::SeparatorText("Shared file   /   restart to apply to all");
         ImGui::TextWrapped("HKX only, %u clip users. AnimationData travel and event cache are separate.",spec.owners);
         if (state==1) {
-            ImGui::BeginDisabled(!canSave(edit));
+            const auto ui=desktop::state();
+            const auto fbx=ui ? atomic_ref(ui->fbx).load() : 0;
+            ImGui::BeginDisabled(!canSave(edit) || fbx==2 || fbx==3);
             if (ImGui::Button("Save shared HKX")) save(edit);
             ImGui::EndDisabled();
         } else if (state==2 || state==5) ImGui::TextDisabled("Writing...");

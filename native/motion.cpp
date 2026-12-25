@@ -94,7 +94,8 @@ namespace {
         return UINT32_MAX;
     }
 
-    bool readClip(const RE::NodeList& nodes, const void* child, Clip& result, bool horse)
+    float durations[8192];
+    bool readClip(const RE::NodeList& nodes, const void* child, Clip& result, bool horse,float& duration)
     {
         if (!hasTable(child, childTable)) return false;
         auto generator = field<const RE::hkbNode*>(child, 0x30);
@@ -120,6 +121,7 @@ namespace {
             result.binding = clip->animationBindingIndex;
             result.flags = clip->flags;
             const auto binding = control->binding;
+            duration=binding && binding->animation ? binding->animation->duration : 0;
             result.referenceFrame = binding && binding->animation ?
                 (binding->animation->extractedMotion ? 1 : 0) : UINT32_MAX;
             result.playback = clip->playbackSpeed;
@@ -154,9 +156,13 @@ namespace {
             const auto count = field<uint32_t>(blender, 0x68);
             const auto begin = field<uint16_t>(blender, 0x98);
             const auto end = field<uint16_t>(blender, 0x9a);
+            float first,second;
             if (frame.active == 2 && children && count <= 64 && begin < count && end < count && begin != end &&
-                readClip(*nodes, children[begin], frame.clips[0], horse || candidate) &&
-                readClip(*nodes, children[end], frame.clips[1], horse || candidate)) frame.ladder = 2;
+                readClip(*nodes, children[begin], frame.clips[0], horse || candidate,first) &&
+                readClip(*nodes, children[end], frame.clips[1], horse || candidate,second)) {
+                frame.ladder=2;
+                durations[slot]=first==second ? first : 0;
+            }
             return;
         }
     }
@@ -380,6 +386,8 @@ void attach(const RE::hkbBehaviorGraph* graph, uint32_t slot, bool player)
 }
 
 void disable() { disabled.store(true); contact::disable(); animation::disable(); }
+
+float loopDuration(uint32_t slot) { return slot<size(durations) ? durations[slot] : 0; }
 
 void clearHistory()
 {

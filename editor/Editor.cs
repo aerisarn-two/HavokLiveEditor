@@ -119,6 +119,7 @@ sealed unsafe partial class Editor
         var rows=SpeedDataFile.Parse(source).Block(Stem)?.Entries.Where(s=>!s.IsEmpty)
             .SelectMany(s=>s.Records.Select(r=>(s.Key,r))).ToArray();
         if (rows==null || rows.Length==0) throw new InvalidDataException("No SpeedData curves for "+Stem);
+        Calibration();
         using (var w=Manifest("hle-curves.bin")) {
             w.Write(rows.Length);
             foreach (var (key,r) in rows) {

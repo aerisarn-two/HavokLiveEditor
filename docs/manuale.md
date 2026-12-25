@@ -170,6 +170,19 @@ Puoi passare dalla prima alla terza persona e viceversa per controllare la posa 
 
 Dopo aver caricato una partita, riapri **F10 → F6** e seleziona di nuovo attore e clip. Usa il nuovo percorso indicato da **Watcher**. Il numero di binding dipende dal file del personaggio: quando confronti due configurazioni, cerca la clip per nome.
 
+### Modificare la posa in Blender
+
+**Versione di sviluppo.** Dopo l’esportazione dell’originale premi **Export pose FBX**. Apri il `.fbx` accanto all’HKX di lavoro. La gerarchia di oggetti vuoti animati (**Empty**) conserva gli assi locali delle articolazioni.
+
+1. Parti da una scena vuota. Imposta **Unit Scale** a **0,01** e **30 fps**. Importa il file FBX con offset dell’animazione **0**. Imposta l’intervallo della scena dalla prima all’ultima chiave: per Attack2 di HorseProject usa **0–40**.
+2. Seleziona l’oggetto il cui nome termina con `Horse_COM`. Prova una piccola modifica alla Z locale su alcune chiavi. Mantieni nomi, gerarchia e scala. Durante il lavoro sull’FBX lascia intatto l’HKX.
+3. Esporta sullo stesso FBX includendo solo **Empty**. Scegli **Y Forward**, **Z Up**, **Apply Scalings → FBX Units Scale**. Attiva il bake dell’animazione con **Sampling Rate 1**, **Simplify 0**, **NLA Strips** e **All Actions** disattivati.
+4. Premi **Import pose FBX**, poi **F7**. Usa **F8** per confrontare lo stesso fotogramma. Ripeti i passi 2–4 per ogni ritocco. L’importazione scrive la posa nell’HKX di lavoro, mantenendo durata, eventi, tracce float e movimento estratto. **Save shared HKX** salva per tutti gli utenti della clip.
+
+Lo scambio supporta clip normali a 30 fps fino a 120 secondi e scheletri fino a 256 ossa. Se cambia l’HKX di lavoro, esporta nuovamente da una nuova sessione Live HKX.
+
+![Modifica importata da Blender a 0,683 s. Il baricentro del cavallo selezionato è più alto di sette unità.](../screenshots/creature-guide/pose-fbx.png)
+
 ## 8 · Verificare e salvare l’animazione
 
 Inizia con una piccola modifica alla posa, lasciando invariati durata, tracce ed eventi.
@@ -189,7 +202,20 @@ Dopo aver visto la nuova revisione sul bersaglio, scegli **Save shared HKX**. Vi
 
 Dopo il riavvio con la modifica salvata, entrambi i cavalli mostrano **110,554**. **Original** indica la clip caricata da Skyrim, che ora comprende la modifica condivisa.
 
-## 8A · Seguire un attacco nel grafo
+## 8A · Misurare un’andatura regolare
+
+**Versione di sviluppo.** Apri **F6 → SpeedData** su un cane, lupo o cavallo originale. Scegli una curva in avanti e un punto interno. Per esempio, per il cane scegli stato 30, direzione 0, punto 4. La velocità richiesta (Y) è circa 55,48 unità al secondo.
+
+1. Osserva l’animale mentre procede in linea retta in piano, vicino a quel valore, per almeno tre cicli. Apri **Stride calibration** e premi **Measure recent strides**. Se manca un tratto regolare controlla svolte, cambi di clip e di ritmo.
+2. Scorri **Update**. I quattro indicatori mostrano l’altezza delle zampe e, se disponibile, l’ultima articolazione. Il verde indica l’appoggio stimato. L’asterisco segnala una posizione ricavata dall’osso precedente. La maschera IK segue l’ordine degli arti nel driver. Zero arti significa che non è stato osservato un driver attivo.
+3. Confronta lo scivolamento misurato con quello previsto per la X suggerita. La stima cambia il ritmo dell’animazione a parità di velocità nel mondo. **Preview measured fit** è disponibile solo se migliorano tutte e tre le stime dell’appoggio e non ci sono modifiche in sospeso. Usa F8 per confrontare o Undo per annullare.
+4. Per conservare il punto premi **Save to SpeedData**. Dopo il riavvio ripeti il percorso alla stessa andatura. Confronta velocità nel mondo, ritmo della clip e scivolamento misurato. Il solo miglioramento previsto non basta.
+
+![DogProject dopo il riavvio, con indicatori delle zampe e scivolamento misurato](../screenshots/creature-guide/dog-cold.png)
+
+Nell’esempio X è passata da 71,5 a 71,2. Dopo il riavvio il cane si muoveva ancora a 55,16 unità/s. La stima centrale è scesa da 10,65 a 10,31 unità/s. Il pannello non ha rilevato altri miglioramenti concordi.
+
+## 8B · Seguire un attacco nel grafo
 
 **Solo nella versione di sviluppo.** Seleziona una creatura e apri **F6 → Behavior**. Il grafo determina quale animazione viene eseguita. **States** mostra i rami attivi e il binding della clip, cioè la posizione nell’elenco delle animazioni del character. **Source** indica il file di origine di ogni nodo.
 

@@ -9,7 +9,9 @@
 #include <fstream>
 #include <limits>
 #include <memory>
+#include <thread>
 #include <vector>
+#include "calibration.h"
 #include "inspector.h"
 #include "animation.h"
 #include "sets.h"
@@ -425,6 +427,116 @@ namespace {
         return selected;
     }
 
+    struct Strides {
+        vector<calibration::Frame> frames;
+        calibration::Result result;
+        atomic_bool done{};
+        int cursor{};
+        unsigned graph{},point{},revision{};
+        const Curve* curve{};
+        float old{};
+    };
+    shared_ptr<Strides> strides;
+    float strideTop;
+
+    void gaitPanel(const ActorRow& row,const Curve* c,unsigned point)
+    {
+        if (!hasMarkers() || row.form!=desktop::selected()) return;
+        const auto width=ImGui::GetWindowPos().x-24;
+        const auto height=ImGui::GetIO().DisplaySize.y;
+        ImGui::SetNextWindowPos({12,min(strideTop,height-320)});
+        ImGui::SetNextWindowSize({width,0});
+        ImGui::Begin("Strides",nullptr,flags);
+        struct ClosePanel { ~ClosePanel() { ImGui::End(); } } panel;
+        if (!ImGui::CollapsingHeader("Stride calibration")) return;
+        if (strides && strides->graph!=row.graph) strides.reset();
+        if (strides && !strides->done) { ImGui::TextDisabled("Measuring strides..."); return; }
+        bool interior=!c->ordinal && c->heading==0 && point && point+1<c->points.size();
+        ImGui::BeginDisabled(!interior || dragging || pending.curve);
+        if (ImGui::SmallButton("Measure recent strides")) {
+            auto job=make_shared<Strides>();
+            job->curve=c; job->graph=row.graph; job->revision=layer.revision;
+            job->point=point; job->old=savedX(c,point);
+            const float y=c->points[point].y,left=savedX(c,point-1),right=savedX(c,point+1);
+            unsigned slot=row.slot;
+            vector<calibration::Frame> current;
+            // Choose the longest continuous interval without ranking its slip.
+            auto collect=[&] {
+                if (current.size()>job->frames.size()) job->frames.swap(current);
+                current.clear();
+            };
+            for (calibration::Frame f{};slot;) {
+                if (!stride(row,f,slot) || f.state!=c->state || !(y>10 && abs(f.goal/y-1)<.02f &&
+                    abs(f.x-job->old)<.1f && f.dt>0 && f.dt<=.035f)) { collect(); continue; }
+                if (!current.empty() && !calibration::contiguous(f,current.back())) collect();
+                current.push_back(f);
+            }
+            collect();
+            reverse(job->frames.begin(),job->frames.end());
+            strides=job;
+            try {
+                thread([job,y,left,right] {
+                    try { job->result=calibration::fit(job->frames,job->old,y,left,right); }
+                    catch (...) { job->result.error="Could not measure recording."; }
+                    job->done=true;
+                }).detach();
+            } catch (...) { job->result.error="Could not start fitter."; job->done=true; }
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (interior) ImGui::TextDisabled("Hold near Y %.2f for three loops",c->points[point].y);
+        else ImGui::TextDisabled("Select an interior forward point");
+        if (!strides || !strides->done) return;
+        auto& job=*strides;
+        const auto& r=job.result;
+        if (r.error) { ImGui::TextWrapped("%s",r.error); return; }
+        ImGui::Text("State %d / point %u   Goal %.2f   World %.2f u/s   Clock %.3fx",
+                    job.curve->state,job.point,r.goal,r.world,r.clock);
+        ImGui::SliderInt("Update",&job.cursor,0,int(job.frames.size()-1));
+        const auto& f=job.frames[job.cursor];
+        ImGui::TextDisabled("Slot %u   %.3f s   Step %u   IK legs %u   planted mask %02X",
+                            f.binding,f.time,f.step,f.ik,f.planted);
+        auto draw=ImGui::GetWindowDrawList();
+        auto origin=ImGui::GetCursorScreenPos();
+        float chart=ImGui::GetContentRegionAvail().x;
+        ImGui::Dummy({chart,72});
+        for (int i=0;i<4;i++) {
+            auto x=origin.x+(i+.5f)*chart/4;
+            const auto color=r.contact[job.cursor]&(1<<i) ? IM_COL32(75,232,185,255) : IM_COL32(149,170,191,255);
+            const auto& foot=f.feet[i];
+            ImVec2 end{x,origin.y+45-std::clamp((foot.z-f.root.z)*1.5f,-5.f,34.f)};
+            if (f.joints&(1<<i)) {
+                auto& p=f.parents[i];
+                draw->AddLine({x+std::clamp(p.y-foot.y,-33.f,33.f),
+                    end.y-std::clamp(p.z-foot.z,-8.f,30.f)},end,color,2);
+            }
+            draw->AddCircleFilled(end,4,color);
+            const char* labels[]{"Front L","Front R","Rear L","Rear R"};
+            auto half=ImGui::CalcTextSize(labels[i]).x*.5f;
+            draw->AddText({x-half,origin.y+53},color,labels[i]);
+            if (!(f.direct&(1<<i))) draw->AddText({x+half+2,origin.y+53},color,"*");
+        }
+        ImGui::TextDisabled("Green: contact estimate   * projected   IK: driver order");
+        ImGui::Text("Contact      12%%       18%%       24%%     u/s");
+        ImGui::Text("Measured   %6.2f    %6.2f    %6.2f",r.measured[0],r.measured[1],r.measured[2]);
+        ImGui::Text("Predicted  %6.2f    %6.2f    %6.2f",r.predicted[0],r.predicted[1],r.predicted[2]);
+        ImGui::Text("X %.2f > %.2f    Estimated clock %.3fx",job.old,r.x,r.estimatedRate);
+        const bool clean=!pending.curve && !dragging && job.curve==c && job.point==point &&
+            job.revision==layer.revision && job.old==savedX(c,point) &&
+            (!staged.curve || (staged.curve==c && staged.change.point==point && staged.change.x==job.old));
+        if (r.x==job.old) ImGui::TextDisabled("No consistent gain across the three contact thresholds.");
+        else if (!clean) ImGui::TextDisabled("Keep current draft. Reselect the measured point or measure again.");
+        else if (ImGui::SmallButton("Preview measured fit")) {
+            Applied change{row.form,row.graph,point,c->state,c->heading,job.old};
+            undo.push_back({c,change});
+            redo.clear();
+            change.x=r.x;
+            staged={c,change};
+            previewing=true;
+            publish();
+        }
+    }
+
     void curveEditor(const ActorRow& row, float scale)
     {
         const auto live = row.queried ? lookup(row) : nullptr;
@@ -638,6 +750,7 @@ namespace {
             ImGui::TextColored(amber, "%s", pending.curve ? "Saving..." : showResult ? saveResult : "Shared on save");
             ImGui::TextWrapped("%s", mailbox->path);
         }
+        gaitPanel(row,selected,point);
         ImGui::TextDisabled("Left/Right  Point   PgUp/Dn  X   F8  A/B   Home  Reset");
     }
 
@@ -723,6 +836,7 @@ namespace {
 
 void clearActors()
 {
+    strides.reset();
     resetLimits();
     staged={};
     previewing=dragging=false;
@@ -1055,6 +1169,7 @@ bool actors(const Snapshot& s)
     else ImGui::TextDisabled("World: XY u/s over ~0.5 s    %u updates", s.updates);
     if (opened) ImGui::TextDisabled("P  Pin comparison    Backspace  Close");
     const float chartTop = ImGui::GetWindowPos().y + ImGui::GetCursorPosY() + 16;
+    strideTop=chartTop;
     ImGui::End();
     if (!opened || (staged.curve && (staged.change.graph != cursor.graph ||
         staged.change.form != cursor.form || strcmp(staged.curve->project, cursor.project)))) reset();

@@ -14,8 +14,10 @@ namespace desktop {
         char project[32], clip[128], message[512];
         std::uint32_t frames, filled;
         GraphCommand graph;
+        std::uint32_t fbx;
+        char exchange[256];
     };
-    static_assert(sizeof(Control)==688+sizeof(GraphCommand));
+    static_assert(offsetof(Control,fbx)==1020 && sizeof(Control)==1280);
     Control* state();
     void* session(std::uint32_t size);
     void releaseSession();

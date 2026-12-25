@@ -336,8 +336,16 @@ mounted idle and dismount. Only the quiet graph was replaced.
 This closes the stock-horse trial for three layouts. General authoring,
 mid-scene changes and recovery from an unconfirmed attachment remain
 outside the verified set. Track the intermittent pose fault. Keep
-disable/enable confined to lifetime tests. Next: cold gait repeat and
-live FBX pose exchange.
+disable/enable confined to lifetime tests.
+
+**Stage 8 — [calibration and Blender](research/README.md#calibration-and-pose-exchange-ae-17104).**
+Two DogProject cold sweeps reproduced the improvement at 55.46 u/s.
+Middle-cutoff prediction errors after save: −0.063 and −0.039 u/s.
+Preview requires the original graph, point, revision and no hand edit.
+Scrub the recorded limb segments, contact estimates and IK state.
+Blender 5.2.5 → Live HKX → Horse_COM +7 → F8 passed on two horses.
+NativeAOT `812c492d…`, Release `607a0bc3…`. Next: trace normal ActionIdle
+selection separately from preload, root dispatch and clip activation.
 
 Deferred calibration: resolve mixed-clip transitions, heading switching near zero and
 missing contact windows before extending the fitter to additional points.

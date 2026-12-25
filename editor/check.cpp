@@ -24,30 +24,34 @@ int wmain(int argc,wchar_t** argv)
     fs::create_directory(data);
     fs::copy_file(argv[1],data/"Skyrim - Animations.bsa");
     int step=0;
-    for (int mode : {1,5,2,5,2,5,3,5,4,6,5,6,5,6,6,5,6,6}) {
+    for (int mode : {1,5,2,5,2,5,3,5,4,6,5,6,5,6,6,5,6,6,1,5}) {
         auto folder=root/to_string(++step);
         fs::create_directory(folder);
         constexpr size_t graph=control+688;
-        vector<uint32_t> words((graph+332)/4);
+        vector<uint32_t> words((control+1280)/4);
         auto p=reinterpret_cast<char*>(words.data());
         auto word=[&](size_t offset){ return atomic_ref(words.at(offset/4)); };
         auto wait=[&](size_t offset,int wanted) {
             for (int n=0;n<1500;n++) {
                 if (word(offset)==wanted) return;
-                if (word(control)==4 || word(offset)==4) break;
+                if (word(control)==4 || word(offset)==4 ||
+                    (offset==control+1020 && word(offset)==1)) break;
                 Sleep(20);
             }
             cerr<<mode<<" failed @"<<offset<<" "<<(p+control+168)<<" "<<(p+animation+284)<<" "<<(p+command+16)<<" "<<(p+graph+76)<<"\n";
+            if (offset==control+1020) cerr<<"FBX "<<word(offset).load()<<": "<<p+offset+4<<endl;
             exit(4);
         };
         thread run([&]{ HleRun(p,data.c_str(),folder.c_str()); });
         wait(control,1);
-        strcpy_s(p+control+8,32,"HorseProject");
+        const bool dog=step==19;
+        strcpy_s(p+control+8,32,dog ? "DogProject" : "HorseProject");
         strcpy_s(p+control+40,128,"Attack2");
         word(control+4)=mode;
         word(control)=2;
         wait(control,mode==5 ? 5 : 3);
         if (mode==1) {
+            if (fs::file_size(folder/"hle-markers.bin")!=592) exit(27);
             constexpr size_t b=17176964;
             ifstream f(folder/"hle-curves.bin",ios::binary);
             f.seekg(4);
@@ -58,13 +62,14 @@ int wmain(int argc,wchar_t** argv)
                 if (!f || n>512) exit(12);
                 vector<unsigned> points(n*2);
                 f.read(reinterpret_cast<char*>(points.data()),8*n);
-                if (state!=60 || heading!=0) continue;
-                strcpy_s(p+b+8,32,"HorseProject");
+                if (state!=(dog ? 30 : 60) || heading!=0) continue;
+                strcpy_s(p+b+8,32,p+control+8);
                 word(b+40)=state;
-                word(b+48)=12;
-                word(b+56)=points.at(24);
-                word(b+60)=points.at(25);
-                word(b+64)=bit_cast<unsigned>(270.f);
+                const unsigned point=dog ? 4 : 12;
+                word(b+48)=point;
+                word(b+56)=points.at(point*2);
+                word(b+60)=points.at(point*2+1);
+                word(b+64)=bit_cast<unsigned>(dog ? 71.2f : 270.f);
                 word(b)=2;
                 wait(b,3);
                 if (!fs::exists(data/"meshes/speeddatasinglefile.txt")) exit(13);
@@ -187,7 +192,20 @@ int wmain(int argc,wchar_t** argv)
             wait(control+680,0);
             auto working=fs::directory_iterator(root/"Work")->path();
             auto size=fs::file_size(working);
-            fs::last_write_time(working,fs::last_write_time(working)+chrono::seconds(1));
+            constexpr size_t exchange=control+1020;
+            word(exchange)=2;
+            wait(exchange,4);
+            auto fbx=fs::path(working).replace_extension(".fbx");
+            auto copyFbx=folder/"test.fbx";
+            fs::copy_file(fbx,copyFbx);
+            fs::resize_file(fbx,12);
+            word(exchange)=3;
+            wait(exchange,4);
+            if (word(reload) || fs::file_size(working)!=size) exit(30);
+            fs::copy_file(copyFbx,fbx,fs::copy_options::overwrite_existing);
+            word(exchange)=3;
+            wait(exchange,4);
+            if (word(reload)!=1) { cerr<<(p+exchange+4); exit(32); }
             wait(reload,1);
             if (word(reload+8)!=1) { cerr<<(p+command-160); exit(9); }
             word(reload+4)=1;
@@ -209,6 +227,9 @@ int wmain(int argc,wchar_t** argv)
             wait(reload,3);
             if (word(reload+8)!=1) exit(19);
             word(reload+4)=3;
+            word(exchange)=3;
+            wait(exchange,4);
+            if (word(reload)!=3 || !strstr(p+exchange+4,"HKX revision changed")) exit(31);
             word(command+4)=3;
             word(command)=2;
             wait(command,3);
