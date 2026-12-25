@@ -8,7 +8,8 @@ fast the actor actually moved. You can compare two actors and undo a preview in 
 Check `SkyrimSE.exe` → **Properties → Details**. The DLL rejects other versions,
 including 1.6.1170 and VR.
 
-[Build downloads](https://github.com/aerisarn-two/HavokLiveEditor/actions/workflows/build.yml) ·
+[Download plugin](https://github.com/aerisarn-two/HavokLiveEditor/releases/latest/download/HavokLiveEditor-win64.zip) ·
+[English PDF](https://github.com/aerisarn-two/HavokLiveEditor/releases/latest/download/HavokLiveEditor-Manual-EN.pdf) ·
 [English manual](docs/manual.md) · [Manuale italiano](docs/manuale.md) ·
 [Creature gallery](screenshots/2026-12-24-actor-controls/README.md)
 
@@ -16,9 +17,9 @@ including 1.6.1170 and VR.
 
 1. Install [SKSE64 2.3.1](https://skse.silverlock.org/), [Address Library for SKSE Plugins](https://www.nexusmods.com/skyrimspecialedition/mods/32444)
    (v13, with the database for 1.7.104.0) and the [Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
-2. Sign in to GitHub, open a successful [build](https://github.com/aerisarn-two/HavokLiveEditor/actions/workflows/build.yml)
-   and download **HavokLiveEditor-win64** under **Artifacts**.
-   **HavokLiveEditor-Manual-EN** contains the PDF. GitHub's source ZIP contains no DLL.
+2. Open the [latest release](https://github.com/aerisarn-two/HavokLiveEditor/releases/latest)
+   and download **HavokLiveEditor-win64.zip** under **Assets**.
+   The English manual is a separate PDF. GitHub's source ZIP contains no DLL.
 3. **MO2 or Vortex:** install the plugin ZIP as a mod and enable it. In Vortex, deploy your mods.
    **Manual installation:** extract the ZIP into the game's `Data` directory. The archive starts at `SKSE/`.
    Check these paths in your mod manager's data view or on disk:
@@ -109,8 +110,9 @@ SpeedData curves, behavior transitions, animation events, AI attack data and HKX
 Those panels rely on the research launcher and its session files. The workspace scripts
 also use sibling projects such as HKSK. They are unnecessary for the F10 inspector.
 
-Pushing a tag runs the [Windows and PDF builds](.github/workflows/build.yml).
-Maintainers can also run the workflow manually. To build just the DLL using a configured
+Pushing a tag runs the [Windows and PDF builds](.github/workflows/build.yml) and publishes
+a GitHub Release with both files when both jobs succeed. Manual runs and workflow changes
+on `main` produce Actions artifacts only. To build just the DLL using a configured
 CommonLibSSE-NG installation, run these in an x64 Visual Studio developer shell:
 
 ```powershell

@@ -9,7 +9,7 @@ Use **Skyrim Special Edition 1.7.104.0** (Steam, Windows x64), [SKSE 2.3.1](http
 and the [Visual C++ x64 runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 The DLL checks the exact game version.
 
-1. Download **HavokLiveEditor-win64** from a successful [Actions build](https://github.com/aerisarn-two/HavokLiveEditor/actions/workflows/build.yml).
+1. Download **HavokLiveEditor-win64.zip** from [GitHub Releases](https://github.com/aerisarn-two/HavokLiveEditor/releases).
    Install the ZIP as a mod or extract it under `Data`. Check for
    `Data/SKSE/Plugins/HavokLiveEditor.dll` and `versionlib-1-7-104-0.bin` in the same folder.
 2. Launch `skse64_loader.exe` through your usual profile. Load a save and stand near the

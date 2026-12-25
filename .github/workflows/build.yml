@@ -82,3 +82,30 @@ jobs:
           name: HavokLiveEditor-Manual-EN
           path: dist/HavokLiveEditor-Manual-EN.pdf
           if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [plugin, manual]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: HavokLiveEditor-*
+      - name: Publish the installable ZIP and English PDF
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          test -s HavokLiveEditor-win64/SKSE/Plugins/HavokLiveEditor.dll
+          test -s HavokLiveEditor-Manual-EN/HavokLiveEditor-Manual-EN.pdf
+          (cd HavokLiveEditor-win64 && zip -qr ../HavokLiveEditor-win64.zip SKSE licenses)
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Havok Live Editor $TAG" \
+            --notes "For Skyrim SE 1.7.104.0 (Steam x64), SKSE 2.3.1 and Address Library v13.
+
+          Install **HavokLiveEditor-win64.zip** with your mod manager or extract it into **Data**. Press **F10** in game to inspect actors and **F8** to preview movement limits.
+
+          [Illustrated installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/README.md) · English PDF below." \
+            HavokLiveEditor-win64.zip HavokLiveEditor-Manual-EN/HavokLiveEditor-Manual-EN.pdf

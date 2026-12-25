@@ -5,7 +5,8 @@
 ## Installazione normale con SKSE
 
 Usa Skyrim SE **1.7.104.0** (Steam, Windows x64), SKSE 2.3.1, Address Library
-v13 e il runtime Visual C++ x64. Installa lo ZIP **HavokLiveEditor-win64** come
+v13 e il runtime Visual C++ x64. Scarica **HavokLiveEditor-win64.zip** da
+[GitHub Releases](https://github.com/aerisarn-two/HavokLiveEditor/releases) e installalo come
 mod oppure estrailo sotto `Data`. Verifica che `HavokLiveEditor.dll` e
 `versionlib-1-7-104-0.bin` siano in `Data/SKSE/Plugins`. [Guida illustrata](../README.md).
 
