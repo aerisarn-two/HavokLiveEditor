@@ -1,0 +1,30 @@
+@page {
+  size: A4;
+  margin: 20mm 17mm 19mm;
+  @top-left { content: "HAVOK   /   LIVE EDITOR"; color: #067067; font: bold 8pt "DejaVu Sans"; }
+  @top-right { content: "SKYRIM SE   •   1.7.104.0"; color: #53677a; font: 8pt "DejaVu Sans"; }
+  @bottom-left { content: string(section); color: #53677a; font: 8pt "DejaVu Sans"; }
+  @bottom-right { content: counter(page) "   /   " counter(pages); font: bold 8pt "DejaVu Sans"; }
+}
+body { margin: 0; color: #1b2b40; font: 10pt/1.45 "DejaVu Sans"; }
+h1, h2, h3 { line-height: 1.2; break-after: avoid; margin: 1em 0 .45em; }
+h1 { margin-top: 0; font-size: 21pt; }
+h2 { color: #07695e; font-size: 16pt; string-set: section content(); }
+h2:nth-of-type(2), h2:nth-of-type(3), h2:nth-of-type(6),
+h3:nth-of-type(5), h3:last-of-type { break-before: page; margin-top: 0; }
+h3 { font-size: 12pt; }
+p, ul, ol { margin: .55em 0; }
+ol, ul { padding-left: 1.6em; }
+li { margin-bottom: .35em; break-inside: avoid; }
+a { color: #006965; text-decoration: underline; }
+img { display: block; width: 100%; }
+img[src*="standalone/movt"], img[src*="standalone/undo"] { width: 88%; margin: auto; }
+code { font: 8.6pt "DejaVu Sans Mono"; overflow-wrap: anywhere; }
+pre { padding: .65em; margin: .65em 0; background: #edf3f6; border-left: 3pt solid #14766d; white-space: pre-wrap; break-inside: avoid; }
+pre code { font-size: 8pt; }
+table { width: 100%; border-collapse: collapse; margin: .9em 0; font-size: 9pt; break-inside: avoid; }
+tr { break-inside: avoid; }
+th, td { padding: .45em .65em; vertical-align: top; text-align: left; }
+th { background: #1b3548; color: white; }
+tr:nth-child(even) { background: #edf3f6; }
+td { border-bottom: .6pt solid #ccd9df; }

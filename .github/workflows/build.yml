@@ -1,0 +1,79 @@
+name: Build plugin and manual
+
+on:
+  push:
+    tags: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  plugin:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: alandtse/CommonLibSSE-NG
+          ref: 67a9b37beb0c5c1af7159b75cea860991c4a077f # v22.3.0
+          path: deps/CommonLibSSE-NG
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: microsoft/vcpkg
+          ref: 00c5775211f45cd08b37fce0484b4cb940e422ab # CommonLib's manifest baseline
+          path: deps/vcpkg
+          persist-credentials: false
+      - uses: TheMrMilchmann/setup-msvc-dev@79dac248aac9d0059f86eae9d8b5bfab4e95e97c # v4.0.0
+        with:
+          arch: x64
+      - name: Bootstrap vcpkg
+        run: .\deps\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+      - name: Configure x64 Release
+        run: |
+          $lib = "$pwd/deps/CommonLibSSE-NG"
+          cmake -S native -B build -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release `
+            "-DCMAKE_TOOLCHAIN_FILE=$pwd/deps/vcpkg/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET=x64-windows-static-md `
+            "-DVCPKG_MANIFEST_DIR=$lib" -DVCPKG_MANIFEST_NO_DEFAULT_FEATURES=ON `
+            "-DHLE_COMMONLIB_SOURCE=$lib" -DCOMMONLIB_PREBUILT=OFF
+      - run: cmake --build build --target HavokLiveEditor --parallel 3
+      - run: cmake --install build --prefix dist --component plugin
+      - name: Check SKSE entry points
+        run: |
+          $exports = dumpbin /exports dist/SKSE/Plugins/HavokLiveEditor.dll | Out-String
+          foreach ($symbol in 'SKSEPlugin_Load', 'SKSEPlugin_Version') {
+            if ($exports -notmatch "\b$symbol\b") { throw "Missing $symbol" }
+          }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: HavokLiveEditor-win64
+          path: dist/
+          if-no-files-found: error
+
+  manual:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install PDF dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpango-1.0-0 libpangoft2-1.0-0 fonts-dejavu-core poppler-utils
+          python -m pip install -r docs/requirements.txt
+      - run: python docs/build_manual.py
+      - run: pdfinfo dist/HavokLiveEditor-Manual-EN.pdf
+      - uses: actions/upload-artifact@v7
+        with:
+          name: HavokLiveEditor-Manual-EN
+          path: dist/HavokLiveEditor-Manual-EN.pdf
+          if-no-files-found: error

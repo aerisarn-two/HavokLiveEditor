@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Creature stances · Havok Live Editor</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:24px;max-width:1220px;color:#dee7ef;background:#101823;font:15px/1.5 system-ui,sans-serif}
+h1,h2,h3,p{margin:.35em 0}h1{font-size:clamp(23px,3vw,34px)}h2{overflow-wrap:anywhere}h3{margin-top:24px}
+header,section,nav{padding:18px;border:1px solid #334456;border-radius:12px;background:#15202e}
+main{display:grid;grid-template-columns: minmax(210px,26%) minmax(0,1fr);gap:16px;margin-top:16px}
+input,select,a{font:inherit;color:inherit;border:0;border-radius:6px;padding:7px 10px;width:100%;display:block}
+input,select{background:#0d1620;margin-bottom:10px;border:1px solid #445468}
+a{text-decoration:none;overflow-wrap:anywhere}a:hover,a[aria-current]{background:#263c4b;color:#62e1bf}
+nav{padding:12px;max-height:80vh;overflow:auto;position:sticky;top:10px}
+small,p,th{color:#afbed1}small{letter-spacing:.04em}b{color:#62e1bf}strong{color:#c3a9ff}
+.scroll{overflow:auto}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:8px 12px 8px 0;border-bottom:1px solid #334456;vertical-align:top;white-space:nowrap}
+td:last-child{white-space:normal;min-width:145px}summary{cursor:pointer;padding:12px 0}details{border-bottom:1px solid #334456}
+.track{background:repeating-linear-gradient(90deg,#344256 0 1px,#0c1521 1px 25%);height:16px;position:relative;border-radius:3px;overflow:hidden}
+.track i{position:absolute;height:100%;background:#55c7ab}
+.uncertain .track i{background:#ce9954}
+.row{display:grid;grid-template-columns:minmax(110px,35%) 1fr;gap:12px;align-items:center;margin-bottom:8px;font-size:13px;overflow-wrap:anywhere}
+@media(max-width:750px){body{padding:10px}main{display:block}nav{max-height:210px;position:static;margin-bottom:12px}section{padding:12px}}
+</style>
+<header><small>HAVOK LIVE EDITOR &nbsp; / &nbsp; SKYRIM SE 1.7.104.0</small>
+<h1>Creature stance and sliding</h1>
+<p>Forward locomotion · <b>Support phases</b> inferred from stock clips · <strong>Curve previews</strong> at heading zero. Speeds are horizontal game units per second.</p></header>
+<main><nav><input type="search" aria-label="Filter projects" placeholder="Find a project" id="search">
+<select aria-label="Evidence" id="filter"><option value="all">All projects</option><option value="stable">Stable loop</option>
+<option value="fit">Model preview</option><option value="tested">Lower slip in game</option></select>
+<div id="list"></div></nav><section id="view"></section></main>
+<script>
+const models=/*MODELS*/;
+const $=id=>document.getElementById(id);
+const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+function menu(){
+ const mode=$('filter').value, term=$('search').value.toLowerCase();
+ const names=Object.keys(models).sort().filter(k=>{
+   const m=models[k];
+   return k.toLowerCase().includes(term) && (mode==='all'||mode==='stable'&&m.clips.some(c=>c.stable)||
+     mode==='fit'&&m.proposals.length||mode==='tested'&&m.proposals.some(p=>p.tests.some(t=>t.status==='lower measured slip')));
+ });
+ $('list').innerHTML=`<small>${names.length} projects</small>`+names.map(k=>
+    `<a href="#${encodeURIComponent(k)}" ${k===current?'aria-current="page"':''}>${esc(k)}</a>`).join('');
+}
+function table(head,rows){
+ return `<div class="scroll"><table><thead><tr>${head.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>`+
+  rows.map(row=>`<tr>${row.map(x=>`<td>${x}</td>`).join('')}</tr>`).join('')+'</tbody></table></div>';
+}
+function bar(w){
+ const end=w.start+w.length;
+ const part=(x,d)=>`<i style="left:${100*x}%;width:${100*d}%"></i>`;
+ return part(w.start,Math.min(end,1)-w.start)+(end>1?part(0,end-1):'');
+}
+function evidence(p){
+ if(!p.tests.length)return 'Model only';
+ return p.tests.map(t=>t.stock===undefined?esc(t.status):
+  `${esc(t.status)}: ${t.stock.toFixed(2)} → ${t.preview.toFixed(2)}`).join('<br>');
+}
+let current;
+function show(){
+ const key=location.hash.slice(1);
+ current=Object.hasOwn(models,key)?key:'DogProject';
+ menu();
+ const m=models[current], stable=m.clips.filter(c=>c.stable).length;
+ let html=`<h2>${esc(current)}</h2>`;
+ if(!m.clips.length){$('view').innerHTML=html+`<p>${esc(m.reason)} · No creature ground fit.</p>`;return;}
+ html+=`<p>${m.direct} direct + ${m.markers.length-m.direct} projected live markers · ${stable}/${m.clips.length} stable loops · ${esc(m.reason)}</p>`;
+ html+='<h3>Curve previews</h3>';
+ if(m.proposals.length){
+  html+='<p>One X change at a time. Predicted and measured slip use the 18% lift cutoff. In-game checks must also pass at 12% and 24%.</p>';
+  html+=table(['State / point','Goal','X','Predicted slip','In game'],m.proposals.map(p=>[
+   `${p.state} / ${p.point}`,p.y.toFixed(2),`<strong>${p.oldX} → ${p.x}</strong>`,
+   `${p.predictedBefore.toFixed(2)} → ${p.predictedAfter.toFixed(2)}<br><small>${esc(p.clip)}</small>`,evidence(p)]));
+ }else html+='<p>No supported point adjustment. Keep the existing curve.</p>';
+ html+='<h3>Support through one loop</h3><p>Time runs left to right from 0 to 100%. Orange intervals are uncertain; blank rows lack a qualifying interval. These are model estimates, not ground hits.</p>';
+ html+=m.clips.map((c,i)=>`<details ${i===0?'open':''} class="${c.stable?'':'uncertain'}"><summary>${esc(c.name)} · ${c.duration.toFixed(3)} s · binding ${c.binding} · ${c.stable?'<b>stable</b>':'uncertain'}</summary>`+
+   c.phases.map((spans,j)=>`<div class="row"><span>${j%2?'R':'L'}${1+Math.floor(j/2)} &nbsp; ${esc(m.markers[j][0])}</span><div class="track">${spans.map(bar).join('')}</div></div>`).join('')+'</details>').join('');
+ html+='<h3>Individual motion checks</h3>';
+ html+=m.live.length?table(['Trial','Clip','Cycles','World','Min. correlation','Slip'],m.live.map(w=>[
+   esc(w.trial),esc(w.clip),w.cycles.toFixed(2),w.world.toFixed(2),w.correlation.toFixed(3),w.slip.toFixed(2)])):
+   '<p>No accepted single-loop motion window in the survey. A/B results are listed separately above.</p>';
+ $('view').innerHTML=html;
+}
+$('search').oninput=menu;$('filter').onchange=menu;window.onhashchange=show;show();
+</script></html>

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Actor controls · Havok Live Editor</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b111a;color:#ecf2f7;font:16px/1.5 system-ui,sans-serif}
+main{max-width:1800px;margin:auto;padding:2vw}
+header,nav,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:clamp(22px,2.1vw,36px);margin:0 auto 0 0;letter-spacing:-.03em}
+small,p,footer{color:#acbdcd}
+small{font-size:14px}
+nav{margin:18px 0}
+button,select{background:#152333;border:1px solid #405669;color:inherit;padding:9px 12px;border-radius:6px;font:inherit;max-width:100%;cursor:pointer}
+button:hover,select:hover{border-color:#65e8c3}
+button:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid #65e8c3}
+img{display:block;width:100%;border-radius:8px;border:1px solid #344655}
+strong,a,#number{color:#65e8c3}
+#number{margin-left:auto;font-variant-numeric:tabular-nums}
+#detail{margin:10px 0;color:#e0e8ef;font-variant-numeric:tabular-nums}
+footer{justify-content:space-between;font-size:14px}
+</style>
+<main>
+<header><h1>Actor controls</h1><small>HAVOK LIVE EDITOR &nbsp; / &nbsp; Skyrim SE 1.7.104.0</small></header>
+<nav aria-label="Browse screenshots">
+<select id="filter" aria-label="Filter by sampler">
+<option value="all">All projects</option><option value="yes">With sampler</option><option value="no">Without sampler</option>
+</select>
+<select id="project" aria-label="Project"></select>
+<button id="prev" aria-label="Previous project">←</button><button id="next" aria-label="Next project">→</button>
+<span id="number"></span>
+</nav>
+<p id="detail" aria-live="polite"></p>
+<a id="full"><img id="shot" width="1920" style="height:auto" alt=""></a>
+<footer><span>Click the frame for full resolution. Use ← / → to browse.</span><a href="manifest.json">Capture details</a></footer>
+<p><strong>MOVT</strong> is the source record. <strong>Actor</strong> shows the resolved walk/run limits.
+<strong>Returned</strong> shows the values read by the controller. Verified means an edited read and a later
+stock read after undo. World XY is measured separately.</p>
+</main>
+<script>
+const projects = /*PROJECTS*/;
+const el = id => document.getElementById(id);
+let rows;
+function show(index) {
+    const i = (index + rows.length) % rows.length, row = rows[i];
+    el('project').selectedIndex = i;
+    el('number').textContent = `${i+1} / ${rows.length}`;
+    el('full').href = el('shot').src = row.project + '.png';
+    el('shot').alt = `${row.project} selected in Actors with the MOVT inspector open`;
+    const speed = row.returned ? `Forward walk ${row.stock[4].toFixed(3)} → ${row.returned[4].toFixed(3)} u/s` : '';
+    el('detail').textContent = [row.project, row.sampler ? 'Sampler' : 'No sampler', speed, row.status].filter(Boolean).join('   ·   ');
+    location.replace('#' + row.project);
+}
+function filter() {
+    const mode = el('filter').value;
+    rows = projects.filter(r => mode === 'all' || r.sampler === (mode === 'yes'));
+    el('project').replaceChildren(...rows.map(r => new Option(r.project)));
+    show(Math.max(0,rows.findIndex(r => r.project === location.hash.slice(1))));
+}
+el('filter').onchange = filter;
+el('project').onchange = e => show(e.target.selectedIndex);
+el('prev').onclick = () => show(el('project').selectedIndex-1);
+el('next').onclick = () => show(el('project').selectedIndex+1);
+document.addEventListener('keydown', e => {
+    if (e.target.tagName === 'SELECT' || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === 'ArrowLeft') el('prev').click();
+    if (e.key === 'ArrowRight') el('next').click();
+});
+filter();
+</script>
+</html>

@@ -1,0 +1,1112 @@
+#include <SKSE/Impl/PCH.h>
+#include <SKSE/Trampoline.h>
+#include <RE/A/Actor.h>
+#include <RE/B/BShkbAnimationGraph.h>
+#include <RE/B/BSAnimationGraphManager.h>
+#include <RE/B/BSAnimationGraphChannel.h>
+#include <RE/H/hkbBehaviorGraph.h>
+#include <RE/H/hkbBehaviorGraphData.h>
+#include <RE/H/hkbClipGenerator.h>
+#include <RE/H/hkbStateMachine.h>
+#include <RE/H/hkbGeneratorOutput.h>
+#include <fstream>
+#include <imgui.h>
+#include "animation.h"
+#include "graph.h"
+#include "motion.h"
+#include "contact.h"
+
+namespace graphtrace {
+namespace {
+    using namespace std;
+    using Graph = RE::hkbBehaviorGraph;
+    using Wrapper = RE::BShkbAnimationGraph;
+    using Manager = RE::BSTSmartPointer<RE::BSAnimationGraphManager>;
+    using Build = bool (*)(Wrapper*,const char*,bool);
+    Build build;
+    struct Stage {
+        Wrapper* old;
+        const char* path;
+        unsigned expected;
+        bool reject,validated;
+        bool mismatch{};
+    };
+    thread_local Stage* staging;
+    using Machine = RE::hkbStateMachine;
+    using Context = const RE::hkbContext*;
+    using Output = RE::hkbGeneratorOutput;
+    using Handle = void (*)(Machine*,Context,const void*);
+    using Test = bool (*)(const void*,Context);
+    using Generate = void (*)(RE::hkbNode*,Context,const Output**,Output*,float);
+    using Curve = float (*)(int,float);
+    using Deactivate = void (*)(Graph*,Context);
+    // 59386 builds a temporary list; 59382 consumes two local edge references per choice.
+    struct EdgeRef { int16_t state,index,machine; };
+    struct Choice { EdgeRef transition,effect; int target; };
+    static_assert(sizeof(Choice)==16);
+    using Choices = RE::hkArray<Choice>;
+    using Apply = void (*)(Machine*,Context,Choices*,int,bool,bool);
+    Apply apply;
+    struct Request { uint32_t serial,graph,clone,expires; int destination; };
+    atomic<shared_ptr<const Request>> request;
+    thread_local const Request* dispatch;
+    atomic_uint32_t attackOneGraph;
+    unsigned attackOne=UINT32_MAX;
+    Deactivate deactivate;
+    Handle handle;
+    Test test;
+    Generate generate;
+    Curve curve;
+    uintptr_t graphTable, wrapperTable;
+    uintptr_t tables[7];
+    Capture* capture;
+    uint32_t* draws;
+    atomic_bool enabled;
+    atomic_uint32_t subject;
+    bool clockAvailable;
+    atomic_bool cancelStop;
+    struct Gate {
+        uint32_t graph, clip, expires;
+        bool step;
+    };
+    atomic<shared_ptr<const Gate>> gate;
+
+    struct File {
+        string path,root;
+        vector<string> events,vars;
+        vector<int> types;
+        unordered_map<int,unsigned> offsets;
+    };
+    struct Source {
+        unsigned file;
+        int offset;
+        string name,type,detail;
+        vector<pair<int,string>> states;
+    };
+    vector<File> files(1);
+    vector<Source> sources(1);
+    atomic_uintptr_t addresses[16384];
+
+    template<class T> T field(const void* p,size_t offset=0)
+    {
+        T t;
+        memcpy(&t,static_cast<const byte*>(p)+offset,sizeof(t));
+        return t;
+    }
+
+    bool load()
+    {
+        ifstream input("hle-graph.bin",ios::binary);
+        auto number = [&] {
+            int n=0;
+            input.read(reinterpret_cast<char*>(&n),4);
+            return n;
+        };
+        auto count = [&] {
+            int n=number();
+            if (n<0 || n>16384) { input.setstate(ios::failbit); return 0; }
+            return n;
+        };
+        auto text = [&] {
+            string s(count(),'\0');
+            input.read(s.data(),s.size());
+            return s;
+        };
+        const auto n=count();
+        if (!n || n>128) return false;
+        for (int i=0;i<n;++i) {
+            auto& f=files.emplace_back();
+            f.path=text();
+            f.root=text();
+            for (int j=count();j>0;--j) f.events.push_back(text());
+            for (int j=count();j>0;--j) {
+                f.vars.push_back(text());
+                f.types.push_back(number());
+            }
+            for (int j=count();j>0;--j) {
+                const int offset=number(),delta=number();
+                if (!f.offsets.emplace(delta,unsigned(sources.size())).second) return false;
+                auto& s=sources.emplace_back();
+                s.file=i+1;
+                s.offset=offset;
+                s.name=text();
+                s.type=text();
+                s.detail=text();
+                for (int k=count();k>0;--k) {
+                    int id=number();
+                    s.states.emplace_back(id,text());
+                }
+            }
+            if (!input || f.path.empty() || f.root.empty()) return false;
+        }
+        return input.peek()==EOF;
+    }
+
+    unsigned token(const void* p)
+    {
+        if (!p) return 0;
+        const auto key=reinterpret_cast<uintptr_t>(p);
+        for (unsigned j=0;j<size(addresses);++j) {
+            const auto i=((key>>4)+j)%size(addresses);
+            uintptr_t empty=0;
+            if (addresses[i].compare_exchange_strong(empty,key) || empty==key) return unsigned(i+1);
+        }
+        atomic_ref(capture->dropped).fetch_add(1);
+        return 0;
+    }
+
+    unsigned owner(const Graph* graph)
+    {
+        if (!graph || field<uintptr_t>(graph)!=graphTable || !graph->rootGenerator || !graph->data ||
+            !graph->data->stringData) return 0;
+        auto name=graph->rootGenerator->name.data();
+        if (!name) return 0;
+        auto strings=graph->data->stringData.get();
+        unsigned result=0;
+        for (unsigned i=1;i<files.size();++i) {
+            const auto& file=files[i];
+            // Linking referenced graphs can append symbols to the root tables.
+            if (file.root!=name || strings->eventNames.size()<0 || strings->variableNames.size()<0 ||
+                file.events.size()>strings->eventNames.size() || file.vars.size()>strings->variableNames.size()) continue;
+            if (result) return 0;
+            result=i;
+        }
+        return result;
+    }
+
+    unsigned actor(Context c)
+    {
+        if (!enabled || !c || !c->character) return 0;
+        auto g=c->character->behaviorGraph.get();
+        if (!g) return 0;
+        auto w=reinterpret_cast<const RE::BShkbAnimationGraph*>(g->userData);
+        if (!w || field<uintptr_t>(w)!=wrapperTable || !w->holder || w->behaviorGraph!=g ||
+            &w->characterInstance!=c->character || !w->projectName.c_str() ||
+            strcmp(w->projectName.c_str(),animation::editor.project)) return 0;
+        return w->holder->GetFormID();
+    }
+
+    uint32_t stamp() { return atomic_ref(capture->clock).fetch_add(1)+1; }
+    uint32_t drawID() { return atomic_ref(*draws).load(); }
+
+    void post(Signal& s,const char* name)
+    {
+        const auto i=atomic_ref(capture->count).fetch_add(1);
+        if (i>=size(capture->signals)) {
+            atomic_ref(capture->dropped).fetch_add(1);
+            return;
+        }
+        if (name) strncpy_s(s.name,name,_TRUNCATE);
+        auto& dst=capture->signals[i];
+        memcpy(&dst.actor,&s.actor,sizeof(Signal)-4);
+        atomic_ref(dst.ready).store(stamp(),memory_order_release);
+    }
+
+    void onDeactivate(Graph* graph,Context c)
+    {
+        if (enabled) {
+            const auto id=motion::retire(graph);
+            if (const auto form=contact::retire(id)) {
+                if (form==subject) resume();
+                Signal s{0,form,drawID(),retirement,0,0,int(id)};
+                post(s,"Deactivate");
+            }
+        }
+        deactivate(graph,c);
+    }
+
+    bool validate(Wrapper* wrapper,const Stage& stage)
+    {
+        const auto old=stage.old;
+        const auto g=wrapper->behaviorGraph, previous=old->behaviorGraph;
+        if (!g || g==previous || owner(g)!=stage.expected || g->isActive ||
+            wrapper->characterInstance.behaviorGraph.get()!=g || !wrapper->projectDBData ||
+            wrapper->projectDBData==old->projectDBData || field<int>(wrapper->projectDBData,0x168)!=4 ||
+            g->rootGenerator.get()==previous->rootGenerator.get() || g->data.get()==previous->data.get() ||
+            g->numStaticNodes!=177 || previous->numStaticNodes!=177) return false;
+        for (auto offset:{0xb8,0xc8})
+            if (!field<uintptr_t>(g,offset) || field<uintptr_t>(g,offset)==field<uintptr_t>(previous,offset)) return false;
+        const auto& file=files[stage.expected];
+        auto strings=g->data->stringData.get();
+        auto matches=[](const auto& live,const auto& names) {
+            if (live.size()!=names.size() || !live.data()) return false;
+            for (int i=0;i<live.size();++i)
+                if (!live[i].data() || names[i]!=live[i].data()) return false;
+            return true;
+        };
+        const auto data=g->data.get(), prior=previous->data.get();
+        if (!matches(strings->eventNames,file.events) || !matches(strings->variableNames,file.vars) ||
+            !matches(prior->stringData->eventNames,file.events) || !matches(prior->stringData->variableNames,file.vars) ||
+            data->variableInfos.size()!=file.types.size() || prior->variableInfos.size()!=file.types.size() ||
+            data->eventInfos.size()!=file.events.size() || prior->eventInfos.size()!=file.events.size() ||
+            data->characterPropertyInfos.size()!=prior->characterPropertyInfos.size() ||
+            strings->characterPropertyNames.size()!=data->characterPropertyInfos.size() ||
+            prior->stringData->characterPropertyNames.size()!=data->characterPropertyInfos.size()) return false;
+        for (int i=0;i<data->variableInfos.size();++i)
+            if (data->variableInfos[i].m_type.get()!=file.types[i] ||
+                memcmp(&data->variableInfos[i],&prior->variableInfos[i],5)) return false;
+        for (int i=0;i<data->eventInfos.size();++i)
+            if (data->eventInfos[i].m_flags.get()!=prior->eventInfos[i].m_flags.get()) return false;
+        for (int i=0;i<data->characterPropertyInfos.size();++i) {
+            const auto a=strings->characterPropertyNames[i].data(), b=prior->stringData->characterPropertyNames[i].data();
+            if (!a || !b || strcmp(a,b) || memcmp(&data->characterPropertyInfos[i],&prior->characterPropertyInfos[i],5))
+                return false;
+        }
+        return true;
+    }
+
+    // The test allows just one authored real. Never copy a value set, a
+    // channel, an output flag or a reference across graph generations.
+    bool transferBlend(Stage& stage,Wrapper* dest)
+    {
+        constexpr int real=RE::hkbVariableInfo::VARIABLE_TYPE_REAL;
+        const RE::BSFixedString name("blendFast");
+        auto source=stage.old;
+        const auto& file=files[1];
+        auto it=ranges::find(file.vars,"blendFast");
+        if (it==file.vars.end() || ranges::count(file.vars,"blendFast")!=1) return false;
+        int i=int(it-file.vars.begin());
+        const auto& info=source->behaviorGraph->data->variableInfos[i];
+        if (info.m_type.get()!=real || info.m_role.m_flags.get() || file.types[i]!=real) return false;
+        auto read=[&](Wrapper* w,float& out) {
+            if (!w->GetGraphVariableFloat(name,out) || !isfinite(out) || !w->behaviorGraph->variableValueSet) return false;
+            auto& words=w->behaviorGraph->variableValueSet->m_wordVariableValues;
+            return words.data() && i<words.size() && field<float>(&words[i])==out;
+        };
+        float current,initial;
+        if (!read(source,current) || !read(dest,initial) || initial!=.1f) return false;
+        // The rejected request deliberately declares INT32 for a REAL.
+        const int requested=stage.reject ? RE::hkbVariableInfo::VARIABLE_TYPE_INT32 : real;
+        stage.mismatch=requested!=dest->behaviorGraph->data->variableInfos[i].m_type.get();
+        Signal s{0,subject,drawID(),migration,stage.expected,token(dest),i,requested,real,current,initial};
+        if (stage.mismatch) {
+            post(s,"Rejected type: blendFast");
+            return false;
+        }
+        if (current!=.2f || !dest->SetGraphVariableFloat(name,current) || !read(dest,s.weight) || s.weight!=current)
+            return false;
+        post(s,"Migrated blendFast");
+        return true;
+    }
+
+    // Called only at 32893's wrapper-build site. A false result lets Skyrim
+    // release the temporary wrapper before it creates or attaches a manager.
+    bool onBuild(Wrapper* wrapper,const char* path,bool lazy)
+    {
+        auto stage=staging;
+        if (!stage || path!=stage->path) return build(wrapper,path,lazy);
+        staging=nullptr;
+        const auto old=stage->old;
+        if (!wrapper || wrapper->holder!=old->holder || field<uintptr_t>(wrapper)!=wrapperTable ||
+            !build(wrapper,path,lazy)) return false;
+        stage->validated=validate(wrapper,*stage);
+        const bool migrate=capture->smoke==syncGraph && stage->expected==2;
+        if (!stage->validated || (migrate && !transferBlend(*stage,wrapper)) || stage->reject) {
+            // Deactivate assumes an active node list. Drop both pre-activation
+            // references as in 63585's failure tail, before wrapper destruction.
+            if (auto g=wrapper->behaviorGraph; g && !g->isActive) {
+                auto assign=reinterpret_cast<void (*)(RE::hkbCharacter*,Graph*)>(REL::ID(58464).address());
+                assign(&wrapper->characterInstance,nullptr);
+                auto release=reinterpret_cast<void (*)(Graph*)>(REL::ID(57011).address());
+                release(exchange(wrapper->behaviorGraph,nullptr));
+            }
+            return false;
+        }
+        // Keep gameplay cache lookups on the original project after linking.
+        wrapper->projectName=old->projectName;
+        return true;
+    }
+
+    // This bounded preview borrows the other unconditional FastReset edge.
+    // No writes to the shared machine, state array, symbol maps or caller's list.
+    bool compatible(Machine* m,const Choices* list,int destination)
+    {
+        if (destination!=0 || !m->isActive || m->currentStateID || m->activeTransitions.size() ||
+            m->delayedTransitions.size() || m->states.size()!=9 || !m->states.data() || !m->states[0] ||
+            !list || list->size()!=1 || !list->data()) return false;
+        const auto& choice=list->front();
+        for (auto ref:{choice.transition,choice.effect})
+            if (ref.state!=0 || ref.index!=4 || ref.machine!=-1) return false;
+        if (choice.target!=21) return false;
+        auto table=field<const void*>(m->states[0],0x50);
+        if (!table || field<int>(table,0x18)!=6) return false;
+        auto first=field<const byte*>(table,0x10);
+        if (!first) return false;
+        auto second=first+4*0x48;
+        return field<int>(first,0x30)==41 && field<int>(second,0x30)==129 &&
+               field<int>(first,0x34)==21 && field<int>(second,0x34)==21 &&
+               field<int>(first,0x3c)==0 && field<int>(second,0x3c)==1 &&
+               field<int>(first,0x40)==0x21000000 && field<int>(second,0x40)==0x21000000 &&
+               field<uintptr_t>(first,0x20) && field<uintptr_t>(first,0x20)==field<uintptr_t>(second,0x20) &&
+               !field<uintptr_t>(first,0x28) && !field<uintptr_t>(second,0x28);
+    }
+
+    void onApply(Machine* m,Context c,Choices* list,int key,bool a,bool b)
+    {
+        if (key!=129 || !enabled) return apply(m,c,list,key,a,b);
+        const auto form=actor(c);
+        if (!form || form!=subject || !c->behavior || c->behavior!=c->character->behaviorGraph.get() ||
+            !m->name.data() || strcmp(m->name.data(),"RootBehavior")) return apply(m,c,list,key,a,b);
+        attackOneGraph=0;
+        const auto edit=exchange(dispatch,nullptr);
+        if (!edit || edit->clone!=token(m) || !motion::matches(edit->graph,c->behavior))
+            return apply(m,c,list,key,a,b);
+        const auto now=drawID();
+        bool ok=now<edit->expires && !a && !b && compatible(m,list,edit->destination);
+        Signal s{0,form,now,revision,owner(c->behavior),edit->clone,key,1,ok?0:1};
+        post(s,ok?"Private Attack1":"Rejected: stock Attack2");
+        if (!ok) return apply(m,c,list,key,a,b);
+        Choice copy=list->front();
+        copy.transition.index=copy.effect.index=0;
+        Choices local{};
+        local._data=&copy;
+        local._size=1;
+        local._capacityAndFlags=int(Choices::kDontDeallocFlag|1);
+        attackOneGraph=edit->graph;
+        apply(m,c,&local,key,a,b);
+    }
+
+    void onEvent(Machine* m,Context c,const void* e)
+    {
+        auto form=actor(c);
+        if (!form || !e) return handle(m,c,e);
+        Signal s{0,form,drawID(),event,owner(c->behavior),token(m),field<int>(e),m->currentStateID};
+        handle(m,c,e);
+        s.after=m->currentStateID;
+        const auto& names=files[s.owner].events;
+        const char* name=nullptr;
+        if (unsigned(s.key)<names.size()) {
+            const auto& runtime=c->behavior->data->stringData->eventNames;
+            if (runtime.data() && runtime[s.key].data() && names[s.key]==runtime[s.key].data())
+                name=names[s.key].c_str();
+        }
+        post(s,name);
+    }
+
+    bool onTest(const void* expr,Context c)
+    {
+        const bool ok=test(expr,c);
+        if (auto form=actor(c)) {
+            Signal s{0,form,drawID(),condition,owner(c->behavior),token(expr),int(ok)};
+            post(s,reinterpret_cast<const char*>(field<uintptr_t>(expr,0x10)&~uintptr_t(1)));
+        }
+        return ok;
+    }
+
+    thread_local Signal* generating;
+    float onCurve(int kind,float phase)
+    {
+        const float result=curve(kind,phase);
+        if (generating) {
+            generating->key=kind;
+            generating->phase=phase;
+            generating->weight=result;
+            post(*generating,nullptr);
+        }
+        return result;
+    }
+
+    void onGenerate(RE::hkbNode* node,Context c,const Output** inputs,Output* out,float offset)
+    {
+        Signal s{};
+        if (!offset && (s.actor=actor(c))) {
+            s.kind=blend;
+            s.draw=drawID();
+            s.owner=owner(c->behavior);
+            s.clone=token(node);
+            s.before=token(field<const void*>(node,0x60));
+            s.after=token(field<const void*>(node,0x68));
+        }
+        auto outer=exchange(generating,s.actor ? &s : nullptr);
+        generate(node,c,inputs,out,offset);
+        generating=outer;
+    }
+}
+
+bool install(Capture& data,uint32_t& counter)
+{
+    if (data.smoke>courseGraph || data.clock || data.count || data.dropped || !load()) return false;
+    if (data.smoke>=lifetime && strcmp(animation::editor.project,"HorseProject")) return false;
+    capture=&data;
+    draws=&counter;
+    clockAvailable=!strcmp(animation::editor.project,"HorseProject") &&
+        (data.smoke==3 || (!data.smoke && ifstream("hle-graph-clock.request").good()));
+    graphTable=REL::ID(220287).address();
+    wrapperTable=REL::ID(232870).address();
+    unsigned k=0;
+    for (auto id : {226812,226785,226738,226430,226271,226277}) tables[++k]=REL::ID(id).address();
+    handle=reinterpret_cast<Handle>(REL::ID(59336).address());
+    test=reinterpret_cast<Test>(REL::ID(59510).address());
+    generate=reinterpret_cast<Generate>(REL::ID(59952).address());
+    curve=reinterpret_cast<Curve>(REL::ID(58448).address());
+    auto site=REL::ID(60076).address()+0x144;
+    auto& trampoline=SKSE::GetTrampoline();
+    const auto& clips=animation::editor.clips;
+    for (unsigned i=0;i<clips.size();++i) {
+        if (!strcmp(clips[i].name,"Attack2")) animation::editor.watch=i;
+        if (!strcmp(clips[i].name,"Attack1")) attackOne=i;
+    }
+    const auto choiceSite=REL::ID(59386).address()+0x114;
+    const auto buildSite=REL::ID(32893).address()+0x11c;
+    if (data.smoke>=stageGraph) {
+        build=reinterpret_cast<Build>(REL::ID(63585).address());
+        if (files.size()!=3 || files[1].root!="HorseRootBehavior" || files[2].root!="HLE01RootBehavior" ||
+            files[1].events!=files[2].events || files[1].vars!=files[2].vars || files[1].types!=files[2].types ||
+            trampoline.free_size()<32 || *reinterpret_cast<const uint8_t*>(buildSite)!=0xe8 ||
+            buildSite+5+field<int>(reinterpret_cast<void*>(buildSite),1)!=reinterpret_cast<uintptr_t>(build)) return false;
+    }
+    if (data.smoke==privateEdge || (!data.smoke && clockAvailable)) {
+        apply=reinterpret_cast<Apply>(REL::ID(59382).address());
+        if (attackOne==UINT32_MAX || files.size()!=2 || files[1].events.size()!=141 ||
+            files[1].events[129]!="attackStart_Attack2" || files[1].events[41]!="attackStart_Attack1" ||
+            trampoline.free_size()<32 || *reinterpret_cast<const uint8_t*>(choiceSite)!=0xe8 ||
+            choiceSite+5+field<int>(reinterpret_cast<void*>(choiceSite),1)!=reinterpret_cast<uintptr_t>(apply))
+            return false;
+    }
+    if (trampoline.free_size()<16 || *reinterpret_cast<const uint8_t*>(site)!=0xe8 ||
+        site+5+field<int>(reinterpret_cast<void*>(site),1)!=reinterpret_cast<uintptr_t>(curve)) return false;
+    const Handle h=onEvent;
+    const Test t=onTest;
+    const Generate g=onGenerate;
+    deactivate=reinterpret_cast<Deactivate>(REL::ID(58331).address());
+    const Deactivate end=onDeactivate;
+    const auto a=tables[1]+6*8,b=REL::ID(226226).address()+3*8,d=tables[3]+23*8;
+    if (!REL::safe_write(a,&h,8,&handle,8)) return false;
+    if (!REL::safe_write(b,&t,8,&test,8) || !REL::safe_write(d,&g,8,&generate,8) ||
+        !REL::safe_write(graphTable+7*8,&end,8,&deactivate,8)) {
+        REL::safe_write(d,&generate,8,&g,8);
+        REL::safe_write(b,&test,8,&t,8);
+        REL::safe_write(a,&handle,8,&h,8);
+        return false;
+    }
+    trampoline.write_call<5>(site,onCurve);
+    if (apply) trampoline.write_call<5>(choiceSite,onApply);
+    if (build) trampoline.write_call<5>(buildSite,onBuild);
+    enabled=true;
+    return true;
+}
+
+void observe(const Graph& graph,uint32_t form,uint32_t slot,uint32_t graphID,uint32_t step)
+{
+    if (!enabled || slot>=size(capture->frames)) return;
+    auto w=reinterpret_cast<const RE::BShkbAnimationGraph*>(graph.userData);
+    if (!w || field<uintptr_t>(w)!=wrapperTable || !w->projectName.c_str() ||
+        strcmp(w->projectName.c_str(),animation::editor.project)) return;
+    auto& f=capture->frames[slot];
+    f.actor=form;
+    f.graph=graphID;
+    f.step=step;
+    f.draw=drawID();
+    f.owner=owner(&graph);
+    if (f.owner && graph.variableValueSet) {
+        const auto& names=graph.data->stringData->variableNames;
+        const auto& words=graph.variableValueSet->m_wordVariableValues;
+        if (words.data() && names.data() && words.size()>0) {
+            while (f.words<size(f.variables) && f.words<words.size() && f.words<files[f.owner].vars.size()) {
+                auto name=names[f.words].data();
+                if (!name || files[f.owner].vars[f.words]!=name) break;
+                f.variables[f.words]=field<uint32_t>(&words[f.words]);
+                ++f.words;
+            }
+        }
+    }
+    auto list=graph.activeNodes;
+    if (list && list->data() && list->size()>=0 && list->size()<=1024) for (auto& info:*list) {
+        auto orig=info.nodeTemplate, clone=info.nodeClone;
+        if (!orig || !clone || f.count>=size(f.nodes)) { ++f.omitted; continue; }
+        auto& n=f.nodes[f.count++];
+        n.original=token(orig);
+        n.clone=token(clone);
+        n.id=orig->id;
+        const auto table=field<uintptr_t>(clone);
+        for (unsigned i=1;i<size(tables);++i) if (table==tables[i]) n.kind=i;
+        if (const auto file=owner(info.behavior)) {
+            const auto& index=files[file].offsets;
+            const auto delta=reinterpret_cast<intptr_t>(orig)-reinterpret_cast<intptr_t>(info.behavior->data.get());
+            if (delta>=INT_MIN && delta<=INT_MAX) {
+                auto it=index.find(int(delta));
+                if (it!=index.end() && orig->name.data() && sources[it->second].name==orig->name.data()) {
+                    n.delta=int(delta);
+                    n.source=it->second;
+                }
+            }
+        }
+        if (n.kind==1) {
+            auto m=static_cast<Machine*>(clone);
+            n.value=m->currentStateID;
+            n.time=m->timeInState;
+        } else if (n.kind==2) {
+            auto clip=static_cast<RE::hkbClipGenerator*>(clone);
+            n.value=clip->animationBindingIndex;
+            n.time=clip->localTime;
+        }
+    }
+    atomic_ref(f.ready).store(stamp(),memory_order_release);
+}
+
+void target(uint32_t form) { subject=form; }
+
+void audit(RE::Actor& actor)
+{
+    Manager manager;
+    if (!enabled || (capture->smoke!=syncGraph && capture->smoke!=courseGraph) ||
+        !actor.GetAnimationGraphManagerImpl(manager) || !manager) return;
+    RE::BSSpinLockGuard lock(manager->GetRuntimeData().updateLock);
+    if (manager->graphs.size()!=1) return;
+    auto w=manager->graphs[0].get();
+    if (!w || w->holder!=&actor || !w->projectDBData) return;
+    const auto g=w->behaviorGraph;
+    const auto id=owner(g);
+    if (!id || !g->variableValueSet) return;
+    const auto form=actor.GetFormID(),draw=drawID(),wrapper=token(w);
+    auto emit=[&](unsigned kind,const char* name,int key,int before,int after,float phase=0,float weight=0) {
+        Signal s{0,form,draw,kind,id,wrapper,key,before,after,phase,weight};
+        post(s,name);
+    };
+    const auto& words=g->variableValueSet->m_wordVariableValues;
+    const auto& data=*g->data;
+    const auto db=w->projectDBData;
+    if (words.size()!=76 || !words.data() || data.variableInfos.size()!=76 ||
+        data.stringData->variableNames.size()!=76 || data.eventInfos.size()!=141 ||
+        data.characterPropertyInfos.size()!=data.stringData->characterPropertyNames.size()) return;
+    auto index=[&](const RE::hkbVariableValue* value) {
+        if (!value) return -1;
+        for (int i=0;i<words.size();++i) if (&words[i]==value) return i;
+        return -2;
+    };
+    auto address=reinterpret_cast<RE::hkbVariableValue* (*)(Wrapper*,const RE::BSFixedString&)>(REL::ID(63557).address());
+    for (const auto& entry:db->unk70) {
+        auto i=entry.second;
+        if (!entry.first || i<0 || i>=data.variableInfos.size()) return;
+        const auto& info=data.variableInfos[i];
+        emit(variableLink,entry.first,i,info.m_type.get(),index(address(w,RE::BSFixedString(entry.first))),
+             info.m_role.m_role.get(),info.m_role.m_flags.get());
+    }
+    for (const auto& entry:db->unkA0) {
+        auto i=entry.second;
+        if (!entry.first || i<0 || i>=data.eventInfos.size() || i>=db->unkD0.size()) return;
+        emit(eventLink,entry.first,i,data.eventInfos[i].m_flags.get(),db->unkD0[i]==entry.first);
+    }
+    for (int i=0;i<data.characterPropertyInfos.size();++i) {
+        const auto& info=data.characterPropertyInfos[i];
+        emit(propertyLink,data.stringData->characterPropertyNames[i].data(),i,info.m_type.get(),
+             info.m_role.m_flags.get(),info.m_role.m_role.get());
+    }
+    auto channels=[&](const auto& list,int bumped) {
+        for (auto& ch:list) if (ch) {
+            int table=0;
+            for (int i=207549;i<=207571;i+=2)
+                if (field<uintptr_t>(ch.get())==REL::ID(i).address()) table=i;
+            const auto i=index(address(w,ch->channelName));
+            emit(channelLink,ch->channelName.c_str(),table,bumped,int(ch->value),float(i),
+                 i>=0 && field<uint32_t>(&words[i])==ch->value);
+        }
+    };
+    channels(manager->boundChannels,0);
+    channels(manager->bumpedChannels,1);
+    auto& cache=manager->variableCache;
+    auto snapshot=[&](unsigned kind) {
+        RE::BSSpinLockGuard guard(*cache.GetGraphLock());
+        for (auto& entry:cache.variableCache)
+            emit(kind,entry.variableName.c_str(),index(entry.variable),0,0);
+        if (kind==cacheLink)
+            emit(auditHeader,"Manager bindings",int(cache.variableCache.size()),cache.GetAnimationGraph().get()==w,
+                 int(words.size()),float(db->unkD0.size()),float(manager->boundChannels.size()));
+    };
+    snapshot(cacheLink);
+    // Holder getters may populate the bounded cache. Exercise a lazy lookup
+    // before the sweep, and compare the returned scalar to this clone's word.
+    auto probe=[&](int i) {
+        const RE::BSFixedString name(data.stringData->variableNames[i].data());
+        const int type=data.variableInfos[i].m_type.get();
+        int value=0;
+        bool ok=false;
+        if (type==RE::hkbVariableInfo::VARIABLE_TYPE_BOOL) {
+            bool b=false;
+            ok=actor.GetGraphVariableBool(name,b);
+            value=b;
+        } else if (type==RE::hkbVariableInfo::VARIABLE_TYPE_INT32) {
+            ok=actor.GetGraphVariableInt(name,value);
+        } else if (type==RE::hkbVariableInfo::VARIABLE_TYPE_REAL) {
+            float f=0;
+            ok=actor.GetGraphVariableFloat(name,f);
+            value=bit_cast<int>(f);
+        } else if (type==RE::hkbVariableInfo::VARIABLE_TYPE_VECTOR4) {
+            // The word is an index, not a component. AE 32884 exposes xyz only.
+            const auto& quads=g->variableValueSet->m_quadVariableValues;
+            const int slot=field<int>(&words[i]);
+            if (slot<0 || slot>=quads.size() || !quads.data()) return;
+            RE::NiPoint3 point{};
+            ok=actor.GetGraphVariableNiPoint3(name,point);
+            for (int axis=0;axis<3;++axis)
+                emit(vectorRead,name.c_str(),i,field<int>(&quads[slot],axis*4),field<int>(&point,axis*4),
+                     float(axis),ok);
+            return;
+        } else return;
+        emit(actorRead,name.c_str(),i,field<int>(&words[i]),value,float(type),ok);
+    };
+    const int jump=index(address(w,RE::BSFixedString("bInJumpState")));
+    if (jump>=0) probe(jump);
+    for (int i=0;i<words.size();++i) if (i!=jump) probe(i);
+    snapshot(cacheAfter);
+}
+
+void rebuild(RE::Actor& actor,uint32_t draw)
+{
+    static uint32_t pending=discardAt;
+    const auto now=drawID();
+    if (!enabled || !build || actor.GetFormID()!=subject || actor.IsDisabled() || staging ||
+        draw!=pending || now<=draw || now>draw+idleWindow+1 || !actor.GetActorRuntimeData().currentProcess) return;
+    auto holder=static_cast<RE::IAnimationGraphManagerHolder*>(&actor);
+    if (field<uintptr_t>(holder)!=REL::ID(207892).address()) return;
+    Manager before,after;
+    if (!holder->GetAnimationGraphManagerImpl(before) || !before) return;
+    // AE 1.7.104 initializes the update lock at +A0 but not the word at +B4.
+    RE::BSSpinLockGuard lock(before->GetRuntimeData().updateLock);
+    if (before->graphs.size()!=1 || before->GetRuntimeData().activeGraph) return;
+    auto old=before->graphs[0].get();
+    const auto restoreDraw=capture->smoke==courseGraph ? courseRestore : restoreAt;
+    const bool restore=draw==restoreDraw;
+    if (!old || old->holder!=&actor || !old->rootNode || !old->projectName.c_str() ||
+        owner(old->behaviorGraph)!=(restore?2:1) ||
+        !old->behaviorGraph->isActive || strcmp(old->projectName.c_str(),"HorseProject")) return;
+    auto nodes=old->behaviorGraph->activeNodes;
+    if (!nodes || !nodes->data() || nodes->size()<1 || nodes->size()>128) return;
+    bool idle=false;
+    for (auto& info:*nodes) {
+        if (!info.nodeClone || field<uintptr_t>(info.nodeClone)==tables[3]) return;
+        if (field<uintptr_t>(info.nodeClone)==tables[1] && info.nodeTemplate && info.nodeTemplate->name.data() &&
+            !strcmp(info.nodeTemplate->name.data(),"RootBehavior"))
+            idle=static_cast<Machine*>(info.nodeClone)->currentStateID==0;
+    }
+    if (!idle) return;
+    if (capture->smoke==courseGraph) {
+        float speed;
+        if (!old->GetGraphVariableFloat(RE::BSFixedString("Speed"),speed) || speed!=0) return;
+    }
+    if (capture->smoke==syncGraph && draw==discardAt) {
+        const RE::BSFixedString name("blendFast");
+        float baseline;
+        if (files[1].vars.size()!=76 || files[1].vars[26]!="blendFast" ||
+            old->behaviorGraph->data->variableInfos.size()!=76 ||
+            old->behaviorGraph->data->variableInfos[26].m_type.get()!=RE::hkbVariableInfo::VARIABLE_TYPE_REAL ||
+            !old->GetGraphVariableFloat(name,baseline) || baseline!=.1f || !old->SetGraphVariableFloat(name,.2f))
+            return;
+    }
+    // Read-only single-path view consumed by AE 32893 (+108 path, stride 118).
+    struct Path { byte pad[0x108]; const char* path; uint64_t tail; };
+    struct Paths { uint64_t pad; Path* items; uint64_t capacity; uint32_t count,pad2; };
+    static_assert(sizeof(Path)==0x118 && offsetof(Paths,count)==0x18);
+    Path entry{{},restore?"Actors\\Horse\\HorseProject.hkx":"Actors\\Horse\\HLE01Project.hkx",0};
+    Paths paths{0,&entry,1,1,0};
+    Stage stage{old,entry.path,restore?1u:2u,draw==discardAt,false};
+    pending=0; // Only the preflight may retry, never a build or attachment.
+    staging=&stage;
+    auto create=reinterpret_cast<bool (*)(RE::IAnimationGraphManagerHolder*,Paths*)>(REL::ID(32893).address());
+    bool built=create(holder,&paths);
+    staging=nullptr;
+    if (!holder->GetAnimationGraphManagerImpl(after) || !after || after->graphs.size()!=1) return;
+    auto next=after->graphs[0].get();
+    if (!next) return;
+    if (built && next!=old && !next->rootNode) {
+        auto bind=reinterpret_cast<void (*)(Wrapper*,RE::BSFadeNode*)>(REL::ID(63596).address());
+        bind(next,old->rootNode);
+    }
+    const bool attached=built && next!=old && next->rootNode==old->rootNode &&
+                        next->behaviorGraph && next->behaviorGraph->isActive;
+    if (stage.validated && followSwap()) {
+        if (stage.reject && !built && next==old && (capture->smoke!=syncGraph || stage.mismatch)) pending=installAt;
+        if (!stage.reject && attached && !restore) pending=restoreDraw;
+    }
+    Signal s{0,subject,drawID(),revision,owner(next->behaviorGraph),token(next),int(draw),
+             int(stage.validated),int(attached)};
+    post(s,stage.reject?"Discard staged graph":restore?"Restore stock graph":"Install private graph");
+}
+void replayPrivate(RE::Actor& actor,uint32_t serial)
+{
+    auto edit=request.load();
+    if (!enabled || !edit || edit->serial!=serial || actor.GetFormID()!=subject ||
+        drawID()>=edit->expires || !request.compare_exchange_strong(edit,nullptr)) return;
+    // Only the synchronous notification in this task may consume this choice.
+    auto prior=exchange(dispatch,edit.get());
+    actor.NotifyAnimationGraph(RE::BSFixedString("attackStart_Attack2"));
+    dispatch=prior;
+}
+
+uint32_t watchedClip(uint32_t graph,uint32_t fallback)
+{
+    return graph && graph==attackOneGraph ? attackOne : fallback;
+}
+
+float timestep(const Graph& graph,uint32_t graphID,float dt)
+{
+    if (!enabled) return dt;
+    auto active=gate.load();
+    if (!active || active->graph!=graphID) return dt;
+    const auto now=drawID();
+    const auto wrapper=reinterpret_cast<const RE::BShkbAnimationGraph*>(graph.userData);
+    const auto nodes=graph.activeNodes;
+    bool found=false;
+    if (now<active->expires && abs(dt-1.f/60)<.00001f && wrapper && field<uintptr_t>(wrapper)==wrapperTable &&
+        wrapper->behaviorGraph==&graph && wrapper->holder && wrapper->holder->GetFormID()==subject &&
+        wrapper->projectName.c_str() && !strcmp(wrapper->projectName.c_str(),"HorseProject") &&
+        nodes && nodes->data() && nodes->size()>0 && nodes->size()<=128) {
+        for (const auto& info:*nodes) {
+            if (!info.nodeClone || field<uintptr_t>(info.nodeClone)==tables[3]) { found=false; break; }
+            if (field<uintptr_t>(info.nodeClone)==tables[2] && token(info.nodeClone)==active->clip &&
+                info.nodeTemplate && field<uintptr_t>(info.nodeTemplate)==tables[2] &&
+                info.nodeTemplate->name.data() && !strcmp(info.nodeTemplate->name.data(),"Attack2")) {
+                auto clip=static_cast<const RE::hkbClipGenerator*>(info.nodeClone);
+                found=clip->animationBindingIndex==1 && clip->localTime>=.56666f && clip->localTime<1.2f;
+            }
+        }
+    }
+    if (!found) {
+        gate.compare_exchange_strong(active,nullptr);
+        return dt;
+    }
+    const bool step=active->step;
+    const auto clip=active->clip;
+    if (step && !gate.compare_exchange_strong(active,make_shared<Gate>(graphID,clip,active->expires,false))) return dt;
+    Signal s{0,subject.load(),now,control,owner(&graph),clip,int(step),0,0,dt,step ? dt : 0.f};
+    post(s,step ? "Step" : "Hold");
+    return s.weight;
+}
+
+void resume() { gate.store(nullptr); request.store(nullptr); cancelStop=true; }
+void disable() { enabled=false; resume(); }
+bool followSwap() { return enabled && capture->smoke>=swapGraph; }
+bool finished()
+{
+    if (capture->smoke==courseGraph) return drawID()>=1090;
+    return capture->smoke && drawID()>=(followSwap() ? 750u :
+        capture->smoke==lifetime || capture->smoke==privateEdge || capture->smoke==stageGraph ? 460u : 220u);
+}
+bool screenshot() { return enabled && drawID()>=(followSwap() ? 390u : capture->smoke==3 ? 96u : 170u); }
+
+namespace {
+    const ImVec4 mint{.41f,.93f,.81f,1}, amber{1,.76f,.37f,1};
+
+    void showNode(const Node& n)
+    {
+        const auto& src=sources[n.source];
+        const char* name=n.source ? src.name.c_str() : n.kind==3 ? "[runtime blend]" : "[unresolved]";
+        ImGui::PushID(int(n.clone));
+        if (n.kind==1) {
+            const char* state="?";
+            for (auto& [id,s]:src.states) if (id==n.value) state=s.c_str();
+            ImGui::Text("%s  >  %s [%d]   %.3fs",name,state,n.value,n.time);
+        } else if (n.kind==2) {
+            ImGui::TextColored(mint,"%s   binding %d   %.3fs",name,n.value,n.time);
+        } else ImGui::Text("%s   C%u",name,n.clone);
+        if (ImGui::IsItemHovered()) {
+            ImGui::BeginTooltip();
+            ImGui::Text("Template T%u   Clone C%u   ID %u",n.original,n.clone,n.id);
+            if (n.source) {
+                ImGui::Text("%s   __data__ + 0x%X",src.type.c_str(),src.offset);
+                ImGui::TextUnformatted(files[src.file].path.c_str());
+            }
+            ImGui::EndTooltip();
+        }
+        ImGui::PopID();
+    }
+
+    void showSignals(const Frame& f,bool summary)
+    {
+        unsigned rows=0;
+        const unsigned total=min<unsigned>(atomic_ref(capture->count).load(),size(capture->signals));
+        for (auto i=total;i>0;--i) {
+            auto& s=capture->signals[i-1];
+            const auto stamp=atomic_ref(s.ready).load();
+            if (!stamp || stamp>atomic_ref(f.ready).load() || s.actor!=f.actor) continue;
+            if (s.kind>revision) continue;
+            if (s.kind==retirement) break;
+            if (s.kind==event) {
+                if (summary && s.before==s.after) continue;
+                ImGui::TextColored(s.before==s.after ? ImVec4(.7f,.73f,.78f,1) : amber,
+                    "%u   %s #%d    %d > %d   C%u",s.draw,*s.name ? s.name : "?",s.key,s.before,s.after,s.clone);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s",s.owner ? files[s.owner].path.c_str() : "Unresolved");
+            } else if (s.kind==revision) {
+                if (capture->smoke>=stageGraph)
+                    ImGui::TextColored(mint,"%u   %s   validated %d   attached %d",s.draw,s.name,s.before,s.after);
+                else ImGui::TextColored(mint,"%u   %s   nested %d > %d",s.draw,s.name,s.before,s.after);
+            } else if (s.kind==condition) {
+                ImGui::TextWrapped("%u   %s   %s",s.draw,s.key?"TRUE":"FALSE",s.name);
+            } else if (s.kind==tracepoint) {
+                if (!summary) ImGui::TextColored(mint,"%u   Trace hit: %s",s.draw,s.name);
+            } else if (s.kind==control) {
+                if (summary && (s.draw+2<f.draw || rows)) continue;
+                ImGui::Text("%u   %s   %.4fs > %.4fs",s.draw,s.name,s.phase,s.weight);
+            } else {
+                if (summary && (s.draw+2<f.draw || rows)) continue;
+                ImGui::Text("%u   T%d > T%d   phase %.3f   weight %.3f",s.draw,s.before,s.after,s.phase,s.weight);
+            }
+            if (summary && ++rows==4) break;
+        }
+        if (summary && !rows) ImGui::TextDisabled("Waiting for a transition");
+    }
+
+    void showWords(const Frame& f,const Frame* prior)
+    {
+        const auto& file=files[f.owner];
+        ImGui::TextDisabled("Root words   %u / %zu   changes highlighted",f.words,file.vars.size());
+        for (unsigned i=0;i<f.words;++i) {
+            const auto bits=f.variables[i];
+            const bool changed=prior && prior->owner==f.owner && prior->words>i && prior->variables[i]!=bits;
+            if (changed) ImGui::PushStyleColor(ImGuiCol_Text,amber);
+            ImGui::Text("%3u  %s",i,file.vars[i].c_str());
+            ImGui::SameLine(ImGui::GetWindowWidth()*.69f);
+            switch (file.types[i]) {
+                case 0: ImGui::TextUnformatted(bits&255 ? "true":"false"); break;
+                case 1: ImGui::Text("%d",int(int8_t(bits))); break;
+                case 2: ImGui::Text("%d",int(int16_t(bits))); break;
+                case 3: ImGui::Text("%d",int(bits)); break;
+                case 4: ImGui::Text("%.6g",bit_cast<float>(bits)); break;
+                default: ImGui::TextDisabled("word %08X",bits);
+            }
+            if (changed) ImGui::PopStyleColor();
+        }
+    }
+
+    struct Breakpoint {
+        int mode=0;
+        unsigned index=0,from=0;
+        bool armed=false,hit=false;
+
+        bool matches(const Frame& prev,const Frame& next) const
+        {
+            if (mode==1) return prev.owner==next.owner && index<min(prev.words,next.words) &&
+                prev.variables[index]!=next.variables[index];
+            if (mode==2) {
+                auto present=[&](const Frame& f) {
+                    return any_of(f.nodes,f.nodes+f.count,[&](auto& n){ return n.source==index+1; });
+                };
+                return !present(prev) && present(next);
+            }
+            if (!next.owner || index>=files[next.owner].events.size()) return false;
+            const auto& wanted=files[next.owner].events[index];
+            const auto lo=atomic_ref(prev.ready).load(),hi=atomic_ref(next.ready).load();
+            const unsigned total=min<unsigned>(atomic_ref(capture->count).load(),size(capture->signals));
+            for (unsigned i=0;i<total;++i) {
+                auto& s=capture->signals[i];
+                const auto stamp=atomic_ref(s.ready).load();
+                if (stamp>lo && stamp<=hi && s.actor==next.actor && s.kind==event && wanted==s.name) return true;
+            }
+            return false;
+        }
+
+        int scan(const vector<const Frame*>& timeline)
+        {
+            if (!armed) return -1;
+            for (int i=1;i<int(timeline.size());++i) {
+                auto& f=*timeline[i];
+                if (f.step<=from) continue;
+                from=f.step;
+                if (!matches(*timeline[i-1],f)) continue;
+                hit=true;
+                armed=false;
+                const auto& file=files[f.owner];
+                const auto& name=mode==0 ? file.events[index] : mode==1 ? file.vars[index] : sources[index+1].name;
+                Signal s{0,f.actor,f.draw,tracepoint,f.owner,0,mode,int(index),int(f.step)};
+                post(s,name.c_str());
+                return i;
+            }
+            return -1;
+        }
+
+        void menu(const Frame& frame)
+        {
+            const auto& file=files[frame.owner];
+            ImGui::SetNextItemWidth(90);
+            if (ImGui::Combo("##break",&mode,"Event\0Variable\0Node\0")) {
+                index=0;
+                armed=hit=false;
+            }
+            ImGui::SameLine();
+            const auto count=mode==0 ? file.events.size() : mode==1 ? frame.words : sources.size()-1;
+            if (!count) { ImGui::TextDisabled("No symbols"); return; }
+            if (index>=count) { index=0; armed=hit=false; }
+            auto label=[&](unsigned i) {
+                if (mode==0) return file.events[i];
+                if (mode==1) return file.vars[i];
+                const auto& src=sources[i+1];
+                return src.name+"  /  "+files[src.file].root+" +"+to_string(src.offset);
+            };
+            ImGui::SetNextItemWidth(max(100.f,ImGui::GetContentRegionAvail().x-95));
+            if (ImGui::BeginCombo("##watch",label(index).c_str())) {
+                for (unsigned i=0;i<count;++i) {
+                    ImGui::PushID(int(i));
+                    if (ImGui::Selectable(label(i).c_str(),index==i)) { index=i; armed=hit=false; }
+                    ImGui::PopID();
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button(armed ? "Disarm" : "Arm trace")) {
+                from=frame.step;
+                armed=!armed;
+                hit=false;
+            }
+        }
+    };
+
+    void edgePanel(const Frame& live,bool following)
+    {
+        if (!apply || live.actor!=subject || gate.load()) return;
+        if (auto edit=request.load()) {
+            if (live.draw>=edit->expires || (!capture->smoke && ImGui::Button("Cancel private preview")))
+                request.compare_exchange_strong(edit,nullptr);
+            return;
+        }
+        if (!following) return;
+        for (unsigned i=0;i<live.count;++i) {
+            const auto& n=live.nodes[i];
+            if (n.kind!=1 || n.value || !n.clone || sources[n.source].name!="RootBehavior") continue;
+            const bool test=capture->smoke==privateEdge;
+            if (test ? (drawID()==48 || drawID()==290) : ImGui::Button("Preview Attack2 -> Attack1 once")) {
+                // Second smoke request deliberately asks for a nonexistent nested state.
+                static uint32_t serial;
+                request.store(make_shared<Request>(++serial,live.graph,n.clone,live.draw+30,test && drawID()==290 ? -1 : 0));
+                animation::replay(live.actor,"attackStart_Attack2",serial);
+            }
+            return;
+        }
+    }
+
+    void clockPanel(const Frame& live,const vector<const Frame*>& timeline)
+    {
+        if (!clockAvailable || live.actor!=subject) return;
+        static Breakpoint hit;
+        if (cancelStop.exchange(false)) hit={};
+        const auto& events=files[live.owner].events;
+        auto it=ranges::find(events,"HitFrame");
+        if (it==events.end()) return;
+        const bool test=capture->smoke==3;
+        if ((test && live.draw==30) || (!test && !gate.load() &&
+            ImGui::Button(hit.armed ? "Cancel HitFrame stop" : "Hold graph after HitFrame"))) {
+            hit={0,unsigned(it-events.begin()),live.step,!hit.armed};
+        }
+        if (hit.scan(timeline)>=0) {
+            for (unsigned i=0;i<live.count;++i) {
+                const auto& n=live.nodes[i];
+                if (n.kind==2 && n.value==1 && sources[n.source].name=="Attack2")
+                    gate.store(make_shared<Gate>(live.graph,n.clone,live.draw+(test?21u:120u),false));
+            }
+        }
+        auto active=gate.load();
+        if (!active) return;
+        ImGui::TextColored(amber,"Graph clock held   /   world running");
+        if ((test && live.draw+11==active->expires) || (!test && ImGui::Button("Step graph"))) {
+            auto next=make_shared<Gate>(active->graph,active->clip,active->expires,true);
+            gate.compare_exchange_strong(active,next);
+        }
+        if (!test) {
+            ImGui::SameLine();
+            if (ImGui::Button("Resume")) resume();
+        }
+    }
+}
+
+void draw(uint32_t form,uint32_t slot)
+{
+    if (!enabled || slot>=size(capture->frames)) return;
+    auto& latest=capture->frames[slot];
+    if (!atomic_ref(latest.ready).load() || latest.actor!=form) return;
+    static uint32_t lastActor,lastGraph;
+    static int held=-1;
+    static Breakpoint watch;
+    if (lastActor!=form || lastGraph!=latest.graph) {
+        resume();
+        lastActor=form;
+        lastGraph=latest.graph;
+        held=-1;
+        watch={};
+    }
+    vector<const Frame*> timeline;
+    for (unsigned i=0;i<=slot;++i) {
+        auto& frame=capture->frames[i];
+        if (atomic_ref(frame.ready).load() && frame.actor==form && frame.graph==latest.graph)
+            timeline.push_back(&frame);
+    }
+    int end=int(timeline.size())-1;
+    if (held>end) held=-1;
+    if (capture->smoke==1 && form==subject) {
+        static Breakpoint probes[3];
+        if (latest.draw==30 && latest.owner) {
+            const auto& file=files[latest.owner];
+            for (unsigned i=0;i<file.events.size();++i)
+                if (file.events[i]=="HitFrame") probes[0]={0,i,latest.step,true};
+            for (unsigned i=0;i<latest.words;++i)
+                if (file.vars[i]=="IsAttacking") probes[1]={1,i,latest.step,true};
+            for (unsigned i=1;i<sources.size();++i)
+                if (sources[i].name=="Attack2") probes[2]={2,i-1,latest.step,true};
+        }
+        for (auto& probe:probes) probe.scan(timeline);
+    }
+    if (int sample=watch.scan(timeline);sample>=0) held=sample;
+    if ((capture->smoke==1 && latest.draw==53) || (capture->smoke==2 && latest.draw==16)) held=end;
+    ImGui::TextColored(mint,"GRAPH   /   %08X    G%u    %s",form,latest.graph,held<0?"LIVE":"TRACE HELD");
+    if (ImGui::Button(held<0 ? "Hold trace" : "Go live")) {
+        held=held<0 ? end : -1;
+        watch.hit=false;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("<")) held=max(0,(held<0?end:held)-1);
+    ImGui::SameLine();
+    if (ImGui::Button(">") && held>=0) held=min(held+1,end);
+    ImGui::SameLine();
+    int selected=held<0 ? end : held;
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::SliderInt("##step",&selected,0,end,"sample %d",ImGuiSliderFlags_AlwaysClamp)) held=selected;
+    const auto& f=*timeline[selected];
+    const auto& file=files[f.owner];
+    ImGui::TextDisabled("Step %u   Draw %u    %u nodes   %u omitted",f.step,f.draw,f.count,f.omitted);
+    ImGui::TextWrapped("%s",f.owner ? file.path.c_str() : "Unresolved behavior");
+    watch.menu(latest);
+    clockPanel(latest,timeline);
+    edgePanel(latest,held<0);
+    if (watch.hit && held>=0) ImGui::TextColored(amber,"Trace breakpoint   /   game continues");
+    const auto drops=atomic_ref(capture->dropped).load();
+    if (drops) ImGui::TextColored(amber,"%u dropped observations",drops);
+    if (!capture->smoke && !gate.load() && ranges::find(file.events,"attackStart_Attack2")!=file.events.end() &&
+        ImGui::Button("Replay Attack2")) animation::replay(form,"attackStart_Attack2");
+    if (ImGui::BeginTabBar("graph")) {
+        for (auto tab:{"States","Signals","Variables","Nodes","Source"}) {
+            if (!ImGui::BeginTabItem(tab)) continue;
+            const float available=ImGui::GetIO().DisplaySize.y-ImGui::GetCursorScreenPos().y-30;
+            if (ImGui::BeginChild(tab,{0,max(available,70.f)})) {
+                const string_view page=tab;
+                if (page=="Signals") showSignals(f,false);
+                else if (page=="Variables") showWords(f,selected ? timeline[selected-1] : nullptr);
+                else if (page=="Source") {
+                    for (unsigned i=0;i<f.count;++i) {
+                        const auto& n=f.nodes[i];
+                        const auto& src=sources[n.source];
+                        if (!n.source) continue;
+                        ImGui::PushID(int(i));
+                        if (ImGui::TreeNodeEx("node",0,"%s   T%u > C%u",src.name.c_str(),n.original,n.clone)) {
+                            ImGui::TextWrapped("%s  +0x%X",files[src.file].path.c_str(),src.offset);
+                            ImGui::TextUnformatted(src.type.c_str());
+                            ImGui::TextWrapped("%s",src.detail.c_str());
+                            ImGui::TreePop();
+                        }
+                        ImGui::PopID();
+                    }
+                } else {
+                    if (page=="States") {
+                        showSignals(f,true);
+                        ImGui::Separator();
+                    }
+                    for (unsigned i=0;i<f.count;++i) {
+                        const auto& n=f.nodes[i];
+                        if (page=="Nodes" || n.kind==1 || n.kind==2) showNode(n);
+                    }
+                }
+            }
+            ImGui::EndChild();
+            ImGui::EndTabItem();
+        }
+        ImGui::EndTabBar();
+    }
+}
+}

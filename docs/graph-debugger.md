@@ -1,0 +1,215 @@
+# Creature graph debugger
+
+[Italian manual](manuale.md) · [English manual](manual.md) ·
+[Runtime evidence](../research/README.md#behavior-graph-trace) ·
+[Horse transition](../screenshots/2026-12-24-graph-horse.png) ·
+[Bear predicates](../screenshots/2026-12-24-graph-bear.png) ·
+[Clock step](../screenshots/2026-12-24-graph-step.png) ·
+[Added edge](../screenshots/2026-12-24-graph-transition.png)
+
+This debugger requires the laboratory launcher. For the F10 actor list and
+temporary movement previews, see the [standard SKSE guide](../README.md).
+
+From `~/Dev/skyrim`, run one session at a time:
+
+```bash
+bash HavokLiveEditor/build.sh
+python3 HavokLiveEditor/research/actors.py --project HorseProject --inspect-graph
+```
+
+The launcher opens the Actors inspector on the first of two test creatures
+in QASmoke. Use **Up/Down** or click a row to compare them. **Enter** opens
+the graph, **Backspace** closes it and **End** finishes the capture. A run
+also ends at 6,500 collected updates across all actors.
+
+## Project resolution
+
+For [mod projects](manual.md#open-a-creature-project-from-a-mod), use
+`graph_trace.py --project-hkx` with a Data-relative HKX path. Replay reads
+`Skyrim - Animations.bsa`, then optional `--bsa` archives in the order
+given (last wins), then physical loose HKX under `--data`. The JSON names
+the source and SHA256 of each project, character, rig and behavior. `slots`
+records character animation order and file availability, not clip validity.
+For each clip generator, `details.binding` gives its normalized path,
+winning `origin` and all matching character `slots`, including in referenced
+graphs. An empty list means no binding by path, multiple entries mean an
+ambiguous slot, and a null origin means the file was not found. **Source**
+shows these slots; compare them with the active clip's binding, not its
+AnimationData key. Replay rejects an observed nonnegative binding outside
+the candidate list when there are candidates. Loose slot files are hashed
+at indexing and checked again in the sandbox before launch.
+Follow `references` by **source path and offset**. Only references reachable
+from the root generator are followed. Shared paths are visited once;
+missing graph files, multi-character ambiguity and reference cycles fail.
+
+The interactive launcher uses the installed Data directory, stock animation
+archive and loose HKX. `--actor-base 023ABE:Skyrim.esm --project WolfProject
+--inspect-graph` resolves the NPC and sex-specific RACE path. Extra
+`--graph-plugin` names instruct the record reader; they do not activate
+plugins or add BSAs. Use a resolved loose profile with a matching merged
+cache and active plugins in the test prefix. `debug.manifest` captures the
+resolved project; `debug.files` carries the per-file graph indexes. A
+reference proves a possible path. Only frames and signals show actual use.
+
+## Follow an attack
+
+1. Choose **Event → HitFrame → Arm trace**. Click **Replay Attack2** on a
+   test creature with that input event. The request goes to the actor's
+   graph; a state that cannot take the event can ignore it.
+2. The trace stops on the first sample after the event. **Variable** stops
+   on a changed root word; **Node** stops when the selected authored node
+   becomes active. **Hold trace**, **<**, **>** and the slider navigate
+   recorded updates for this actor and graph. **Go live** follows the latest
+   update again. These controls leave simulation running.
+3. **States** shows active machines and clips, including both sides during
+   a blend. A state can change before the outgoing clip disappears.
+   Hover a row for file, object offset, template (`T`) and clone (`C`).
+   Tokens compare addresses within this process only. An address can be
+   reused after deactivation.
+4. **Signals** shows handler calls, predicate results and transition
+   weights newest first. A single event can reach multiple machines.
+   Hover an event to see which file owns its ID. Only a change of state
+   constitutes direct evidence that this handler changed the machine.
+   The signal list stops at the selected post-update observation; advance
+   one sample for a weight generated later in that draw.
+5. **Variables** highlights differences from the previous update. **Nodes**
+   includes modifiers and references. Expand **Source** rows for bindings,
+   expression text, references, clip paths and authored edges (`*` means
+   wildcard). Offsets are relative to the HKX `__data__` section. Runtime
+   blends are allocated separately: use the endpoint template pair in
+   Signals to identify the relevant transition.
+
+## Step a live graph clock
+
+For the first horse in a stock `HorseProject` session, click **Hold graph
+after HitFrame** before **Replay Attack2**. On the first matching hit during
+the supported clip, **Step graph** passes one normal update and **Resume**
+restores continuous playback. The hold automatically expires after
+120 draws. Changing subjects or closing the panel releases the hold.
+
+This mode uses a fixed 1/60 s simulation step in the disposable profile.
+The original graph update still runs with zero elapsed time during a hold.
+AI, physics, other actors and external events continue. The gate checks
+the spawned reference, graph, active Attack2 clone, binding 1, elapsed time
+and absence of an active transition. It releases on a mismatch. Loose
+actor HKX or AnimationData overrides disable this experiment.
+
+## Preview a different nested destination
+
+In the stock horse session, select the first spawned horse and **Go live**.
+Wait for `RootBehavior` state 0, then choose **Preview Attack2 -> Attack1 once**.
+This sends event 129. **Private Attack1** records a one-shot transition choice:
+the outer state is still 21, but `Attack1Behavior` enters 0 instead of 1.
+Check the `Attack1` clip and binding 0. After return, **Replay Attack2**
+should play binding 1 on either horse. [Example](../screenshots/2026-12-24-graph-private.png).
+
+**Cancel private preview** clears a pending request. Switching graphs or
+closing the panel also cancels it. Requests expire after 30 draws. A rejected
+destination uses the original choice. This experiment reuses two compatible
+edges; **Source** shows the unchanged authored HKX. It does not publish an
+edited file or load a new behavior graph.
+
+## Reproduce the checks
+
+```bash
+python3 HavokLiveEditor/research/graph_trace.py
+python3 HavokLiveEditor/research/actors.py --graph-smoke horse --screenshot
+python3 HavokLiveEditor/research/actors.py --graph-smoke bear --screenshot
+python3 HavokLiveEditor/research/actors.py --graph-smoke step --screenshot
+python3 HavokLiveEditor/research/actors.py --graph-smoke lifetime
+python3 HavokLiveEditor/research/actors.py --graph-smoke transition --screenshot
+python3 HavokLiveEditor/research/actors.py --graph-smoke replace
+python3 HavokLiveEditor/research/actors.py --graph-smoke private --screenshot
+python3 HavokLiveEditor/research/actors.py --graph-smoke stage
+python3 HavokLiveEditor/research/actors.py --graph-smoke swap --screenshot
+python3 HavokLiveEditor/research/actors.py --graph-smoke sync --screenshot
+python3 HavokLiveEditor/research/actors.py --graph-smoke course --screenshot
+python3 HavokLiveEditor/research/actors.py --graph-smoke bear --offline
+python3 -m unittest discover -s HavokLiveEditor/research -p 'test_graph_trace.py'
+```
+
+`graph_trace.py` builds the offline behavior inventory from `projects.json`.
+Use `--offline` with any smoke mode to replay the paired
+observations without launching Skyrim. The bear test requests the attack
+early, before the idle AI can enter a lay-down state. The horse test
+checks the three trace breakpoints. The step test checks both state
+clocks and the clip clock, single event receipts, return timing and the
+second horse's uninterrupted playback.
+
+The structural tests run in temporary Data:
+
+- `lifetime` refreshes the first horse, then disables and re-enables it.
+  Both horses replay Attack2 before and after the cycle. Deactivation
+  ends the old trace. Select the new row to inspect the new generation.
+- `transition` cold-loads a new `HLE_Attack2` event and edge on the first
+  horse's **shared project**. The first horse receives the new event and
+  its peer receives the stock attack. Both must enter nested state 1.
+- `replace` starts with a loose copy of the archived behavior. While
+  the first horse is disabled it replaces that file with the same
+  candidate used in `transition` and checks the rebuilt graph. On
+  1.7.104 with the peer active, the engine reuses the stock template.
+  The new edge is available only in the cold-load test.
+- `private` requests nested 0, then an invalid destination. It checks
+  Attack1 followed by stock Attack2 on the same graph, two stock peer
+  attacks, clip times, receipts and uninterrupted updates.
+- `stage` loads a separate project, character and behavior with the
+  original symbols. It verifies independent linking and intentionally
+  discards the candidate before attachment. Both original graphs must
+  continue, and the temporary clone, wrapper and source must retire.
+- `swap` repeats the discard, then rebuilds the first horse's manager
+  with the separate behavior and finally with stock. Each request waits
+  up to 40 extra draws for state 0 without an active blend. The test
+  follows the subject across generations. In the [middle attack](../screenshots/2026-12-24-graph-swap.png),
+  check the `hle01behavior.hkx` path and `IdleChairSitting` #132 → 21.
+  The first and last attacks use #129 on stock. The peer must keep
+  its original graph, template and symbol maps throughout. This is a
+  fixed test fixture; it restarts at idle and does not migrate a running clip.
+- `sync` adds the [engine checks](#engine-links) to `swap`. Replay with
+  `python3 HavokLiveEditor/research/actors.py --graph-smoke sync --offline`.
+- `course` rebuilds A at rest without transferring variables, then sends
+  A and B toward separate targets 90 draws apart. It compares seven channel
+  audits per horse with the corresponding graph frames, the SpeedData
+  request and return, and the next forward blend input. `lag` is the first
+  positive `iSyncIdleLocomotion` draw minus the first positive `Speed` draw.
+  `travel` sums horizontal distances only between adjacent active locomotion
+  frames. Keep both `graph-course.json` and `graph-course.jsonl` for replay.
+  The paths have different lengths; do not use their totals as a speed ratio.
+
+Output: `build/havok-live/graph-<mode>.json` for the tests,
+`graph-<project>.json` for interactive sessions. `debug.files` records
+the exact behavior hashes and symbols. `debug.frames[].seq` joins to
+the animation frames and received tags. `order` interleaves graph frames
+with `debug.signals` within the process. Signals use file-local IDs,
+so join them by owner and symbol, never ID alone. `debug.lifetime`
+contains WineDbg identity tokens local to that list. These use a
+different numbering scheme from the UI's graph and node tokens.
+`--inspect-graph
+--project HorseProject --offline` summarizes the last interactive capture.
+
+## Engine links
+
+Run `python3 HavokLiveEditor/research/graph_sync.py` after `graph_trace.py`
+with Python Capstone installed. `build/havok-live/graph-symbols.json` indexes
+the stock archive by behavior path and local ID. `projects` lists the
+projects whose character-rooted reference traversal reaches that file. Check actual owners
+before editing a shared file. `fixedStrings` records short recognizable
+access sequences in the verified PE. A literal alone (`literalRVAs`) does
+not prove an engine read or write. `channel` is a possible polling channel;
+`syncMachines` lists authored sync-mode start states. These are distinct
+from ordinary `startStateId` bindings and from event flag 2 (sync point).
+Flag 1 means silent. `actorResponse` and `playerOverride` describe outgoing
+response routes, not evidence that a handler ran. `triggers` lists authored
+behavior triggers; animation annotations appear separately in live frames.
+
+In the horse `sync` capture, filter `debug.signals` by actor and draw.
+`variableLink` resolves each name to the current clone's word, `actorRead`
+compares the word to the typed holder getter and `vectorRead` checks the
+three exposed components of `TargetLocation`. `channelLink` checks each
+bound channel's type table and current value. Compare `cacheLink` before
+the getter sweep with `cacheAfter` afterwards. The sweep itself fills the
+cache. A key of −1 means the name has no slot on this horse; −2 means a
+pointer outside the active value set and fails the check. `eventLink`
+checks both name → ID and ID → name. Compare `inputID` in `debug.lifetime`
+with the state-machine dispatch and join outgoing `tags` by actor and
+sequence. Multiple machines can see a single event. The measured entry
+blend changes; the attack clip and its trigger times stay on the same clock.

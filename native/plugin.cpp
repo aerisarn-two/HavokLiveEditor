@@ -1,0 +1,835 @@
+#include <SKSE/Impl/PCH.h>
+#include <SKSE/API.h>
+#include <RE/A/Actor.h>
+#include <RE/B/BShkbAnimationGraph.h>
+#include <RE/H/hkbBehaviorGraph.h>
+#include <RE/H/hkbContext.h>
+#include <RE/T/TESDataHandler.h>
+#include <REX/W32/KERNEL32.h>
+#include <atomic>
+#include <cmath>
+#include <cstring>
+#include "motion.h"
+#include "contact.h"
+#include "inspector.h"
+#include "animation.h"
+#include "sets.h"
+#include "reload.h"
+#include "graph.h"
+
+bool measureProjects();
+
+SKSE_PLUGIN_VERSION = [] {
+    SKSE::PluginVersionData data;
+    data.PluginName("HavokLiveEditor");
+    data.PluginVersion({0, 1, 0, 0});
+    data.CompatibleVersions({SKSE::RUNTIME_SSE_1_7_104});
+    return data;
+}();
+
+namespace {
+using namespace std;
+using Query = float (*)(void*, const RE::hkbContext*, int32_t, float, float);
+Query original;
+uintptr_t manager, graphTable, wrapperTable, actorTable, playerTable;
+const uint8_t* enabled;
+
+using inspector::Point;
+
+// One immutable point edit per disposable session. Publish only after the
+// entire payload is visible; undo switches the phase without reusing storage.
+struct Edit {
+    uint32_t form;
+    int32_t state;
+    char project[32];
+    float previous, heading;
+    uint32_t count, index;
+    float newX;
+    Point points[32];
+
+    float evaluate(float direction, float goal, float baseline) const
+    {
+        if (!(direction >= 0 && direction < 1 && goal > 0) ||
+            !(previous >= 0 && previous < 1 && heading >= 0 && heading < 1) ||
+            !(heading == 0 ? direction == 0 || direction > previous :
+              previous < direction && direction <= heading)) return baseline;
+        if (count < 3 || count > size(points) || index == 0 || index >= count - 1) return baseline;
+        for (uint32_t i = 0; i < count; ++i) {
+            const auto [x, y] = points[i];
+            if (!(x >= 0 && x < 10000 && y >= 0 && y < 10000)) return baseline;
+            // Stock curves can repeat the last point. Only edit a strictly increasing segment.
+            if (i && (x < points[i-1].x || y < points[i-1].y)) return baseline;
+        }
+        const auto left = points[index-1], right = points[index+1];
+        if (!(left.x < newX && newX < right.x && left.y < points[index].y && points[index].y < right.y &&
+              left.y < goal && goal <= right.y)) return baseline;
+        const bool upper = goal > points[index].y;
+        const auto lo = upper ? points[index] : left;
+        const auto hi = upper ? right : points[index];
+        if (hi.y - lo.y <= numeric_limits<float>::epsilon()) return baseline;
+        const float t = (hi.y - goal) / (hi.y - lo.y);
+        if ((1 - t) * hi.x + t * lo.x != baseline) return baseline;
+        return upper ? (1 - t) * hi.x + t * newX : (1 - t) * newX + t * lo.x;
+    }
+};
+
+struct Sample {
+    uint32_t ready, phase, form, gate;
+    int32_t state;
+    float direction, goal, baseline, effective;
+    char project[32];
+};
+struct Session {
+    uint32_t magic, phase, reserved, dropped, status;
+    Edit edit;
+    Sample samples[8192];
+    motion::Capture motion;
+    contact::Capture contact;
+    float appliedX[8192];
+    contact::ActorName roster[128];
+    inspector::Applied applied[8192];
+    movement::Capture limits;
+    uint32_t revisions[8192];
+    inspector::Save save;
+    contact::Survey supports;
+    animation::Capture animation;
+    sets::Save sets;
+    reload::Capture reload;
+    graphtrace::Capture debug;
+};
+static_assert(offsetof(Session,debug)==34819760+sizeof(reload::Capture));
+static_assert(offsetof(Session,reload)==34819760);
+static_assert(offsetof(Session,sets)==34818536);
+static_assert(sizeof(Edit) == 316 && offsetof(Session, samples) == 336 && sizeof(Sample) == 68);
+static_assert(atomic_ref<uint32_t>::is_always_lock_free);
+Session* session;
+atomic_bool expired;
+bool standalone;
+atomic_bool ready;
+
+void stopCapture()
+{
+    expired.store(true);
+    movement::disable();
+    motion::disable();
+    if (standalone) {
+        atomic_ref(session->contact.done).store(1);
+        movement::publish({});
+    }
+}
+struct Revision {
+    float x;
+    uint32_t phase;
+};
+atomic<Revision> revision;
+static_assert(atomic<Revision>::is_always_lock_free);
+
+Session* openSession()
+{
+    namespace win = REX::W32;
+    auto file = win::CreateFileW(L"hle-session.bin", win::GENERIC_READ | win::GENERIC_WRITE,
+        win::FILE_SHARE_READ | win::FILE_SHARE_WRITE, nullptr, win::OPEN_EXISTING, 0, nullptr);
+    standalone = file == win::INVALID_HANDLE_VALUE;
+    if (standalone) {
+        constexpr uint32_t fileNotFound = 2;
+        if (win::GetLastError() != fileNotFound) return nullptr;
+    } else {
+        win::LARGE_INTEGER length{};
+        if (!win::GetFileSizeEx(file, &length) || length.value != sizeof(Session)) {
+            win::CloseHandle(file);
+            return nullptr;
+        }
+    }
+    // INVALID_HANDLE_VALUE creates a zero-filled, pagefile-backed session.
+    auto mapping = win::CreateFileMappingW(file, nullptr, win::PAGE_READWRITE, 0, sizeof(Session), nullptr);
+    if (!standalone) win::CloseHandle(file);
+    if (!mapping) return nullptr;
+    auto view = static_cast<Session*>(win::MapViewOfFile(mapping, win::FILE_MAP_WRITE, 0, 0, sizeof(Session)));
+    win::CloseHandle(mapping);
+    if (view && standalone) {
+        view->magic = 0x4A454C48;
+        view->contact.mode = 4;
+    }
+    if (view && (view->magic != 0x4A454C48 || view->phase || view->reserved || view->status ||
+                 view->motion.request || view->motion.completed || view->contact.mode > 7 ||
+                 view->contact.done || view->contact.events || view->contact.draws)) {
+        win::UnmapViewOfFile(view);
+        return nullptr;
+    }
+    return view;
+}
+
+uintptr_t address(uint64_t id) { return REL::ID(id).address(); }
+uintptr_t firstWord(const void* object)
+{
+    uintptr_t result;
+    memcpy(&result, object, sizeof(result));
+    return result;
+}
+
+RE::ObjectRefHandle course[10];
+unsigned courseSize;
+
+bool animating() { return session->contact.mode == 7 && session->contact.key == 2436; }
+
+bool paced()
+{
+    return session->contact.mode == 7 && (session->contact.key == 2434 || session->contact.key == 2435);
+}
+
+void startCourse()
+{
+    if (expired || courseSize < 2 || atomic_ref(session->contact.done).load()) return;
+    const auto last = courseSize - 1;
+    const auto target = course[last].get();
+    if (!target || firstWord(target.get()) != actorTable || target->GetFormID() != session->roster[last].form) return;
+    const float fraction = session->contact.input;
+    if (!(fraction > 0 && fraction <= 1)) return;
+    const auto scale = session->contact.baseWalk;
+    if (!(scale >= 1000 && scale <= 2000)) return;
+    for (unsigned i = 0; i < last; ++i) {
+        const auto subject = course[i].get();
+        if (!subject || firstWord(subject.get()) != actorTable || subject->GetFormID() != session->roster[i].form ||
+            subject->GetParentCell() != target->GetParentCell()) continue;
+        auto actor = static_cast<RE::Actor*>(subject.get());
+        if (session->contact.key == 2435 && last == 1 && session->contact.baseRun > 0) {
+            movement::Limits limits{};
+            movement::snapshot(actor->GetFormID(), limits);
+            const auto& read = limits.last;
+            if (!read.ready || !(read.stock[4] > 0)) continue;
+            const float units = roundf(1000 * session->contact.baseRun / read.stock[4]);
+            if (!(units >= 250 && units <= 2000)) continue;
+            movement::publish({actor->GetFormID(), read.type,
+                              {1000,1000,1000,1000,static_cast<uint16_t>(units),1000,1000,1000}});
+        }
+        if (scale != 1000 && session->contact.key == 2434) {
+            movement::publish({actor->GetFormID(), 0x1cf24,
+                              {1000,1000,1000,1000,static_cast<uint16_t>(scale),1000,1000,1000}});
+        }
+        session->contact.distance = float(actor->StartPathToReference(target.get(), fraction));
+    }
+}
+
+RE::NiPoint3 idlePosition(const RE::Actor& player, unsigned i)
+{
+    auto position = player.GetPosition();
+    const float yaw = player.GetAngleZ(), side = i ? -90.f : 135.f;
+    position.x += sinf(yaw)*320 + cosf(yaw)*side;
+    position.y += cosf(yaw)*320 - sinf(yaw)*side;
+    return position;
+}
+
+void stageIdlePair()
+{
+    if (expired || atomic_ref(session->contact.done).load()) return;
+    auto player = *reinterpret_cast<RE::Actor**>(address(403521));
+    if (!player || firstWord(player)!=playerTable || !player->GetParentCell()) return;
+    for (unsigned i=0; i<2; ++i) {
+        const auto ref = course[i].get();
+        if (!ref || firstWord(ref.get())!=actorTable || ref->GetFormID()!=session->roster[i].form ||
+            ref->GetParentCell()!=player->GetParentCell()) continue;
+        // QASmoke can relocate a new reference to a distant navmesh vertex.
+        const auto p = idlePosition(*player,i);
+        if (ref->GetPosition().GetDistance(p)>180 && reinterpret_cast<const uintptr_t*>(actorTable)[0xa9]==address(37309))
+            static_cast<RE::Actor*>(ref.get())->SetPosition(p,true);
+    }
+}
+
+// Separate targets so that the control does not have to follow the subject.
+void graphCourse(unsigned draw)
+{
+    if (expired || atomic_ref(session->contact.done).load()) return;
+    for (unsigned i=0; i<2; ++i) {
+        const auto ref=course[i].get();
+        if (!ref || firstWord(ref.get())!=actorTable || ref->GetFormID()!=session->roster[i].form ||
+            ref->GetFormID()>>24!=0xff) continue;
+        auto actor=static_cast<RE::Actor*>(ref.get());
+        if (draw!=410) graphtrace::audit(*actor);
+        if (draw!=320+90*i) continue;
+        const auto target=course[i+2].get();
+        if (target && firstWord(target.get())==actorTable && target->GetFormID()==session->roster[i+2].form &&
+            target->GetFormID()>>24==0xff && target->GetParentCell()==actor->GetParentCell())
+            actor->StartPathToReference(target.get(),.6f);
+    }
+}
+
+void cycleHorse(uint32_t draw)
+{
+    const auto ref=course[0].get();
+    if (expired || atomic_ref(session->contact.done).load() || !ref || firstWord(ref.get())!=actorTable ||
+        ref->GetFormID()!=session->roster[0].form || ref->GetFormID()>>24!=0xff) return;
+    auto actor=static_cast<RE::Actor*>(ref.get());
+    if (draw==236) {
+        if (actor->IsDisabled()) actor->Enable(false);
+    } else if (actor->GetActorRuntimeData().currentProcess && !actor->IsDisabled()) {
+        if (draw==180) actor->DoReset3D(false);
+        if (draw==216 && reinterpret_cast<const uintptr_t*>(actorTable)[0x89]==address(37267))
+            actor->Disable();
+    }
+}
+
+void spawnCreatures()
+{
+    auto player = *reinterpret_cast<RE::Actor**>(address(403521));
+    auto data = RE::TESDataHandler::GetSingleton();
+    if (!data || !player || !player->GetParentCell()) return;
+    if (paced())
+        while (courseSize < size(course) && session->roster[courseSize].form) ++courseSize;
+    for (unsigned i = 0; i < 10; ++i) {
+        auto& spec = session->roster[i];
+        if (!spec.form || spec.form > 0xffffff || spec.name[43]) break;
+        const auto id = data->LookupFormID(spec.form, spec.name);
+        spec.form = 0;
+        for (auto npc : data->GetFormArray<RE::TESNPC>()) {
+            if (!npc || !id || npc->GetFormID() != id || firstWord(npc) != address(195816)) continue;
+            auto position = player->GetPosition();
+            const float angle = 2.399963f * i;
+            if (animation::editor.trial==graphtrace::trial && session->debug.smoke==graphtrace::courseGraph) {
+                // QASmoke snaps adjacent starts to overlapping positions.
+                // Put A ahead on the known walkable strip and let B follow.
+                position.x = -1700.f;
+                position.y = i==0 ? 1320.f : i==1 ? 1110.f : i==2 ? 1975.f : 1800.f;
+            } else if (animation::editor.trial==reload::trial || animation::editor.trial==graphtrace::trial) {
+                position = idlePosition(*player,i);
+            } else if (animating() && animation::editor.trial == animation::combatTrial) {
+                position.x = -1825.f;
+                position.y = 1410.f + 205.f*i;
+            } else if (animating() && animation::editor.trial >= 5) {
+                position.x = -1825.f;
+                position.y = 1200.f + 500.f*i;
+            } else if (paced()) {
+                const bool target = i+1 == courseSize;
+                position.x = -1825.f + (target ? 0.f : 200.f * i);
+                position.y = target ? 2275.f : 1110.f;
+            } else {
+                position.x += cosf(angle) * (200 + 24*i);
+                position.y += sinf(angle) * (200 + 24*i);
+            }
+            const auto handle = data->CreateReferenceAtLocation(npc, position, RE::NiPoint3{},
+                player->GetParentCell(), nullptr, nullptr, nullptr, {}, false, true);
+            const auto ref = handle.get();
+            if (ref && ref->GetObjectReference() == npc) {
+                if (paced() || animating()) course[i] = handle;
+                spec.form = ref->GetFormID();
+                if (!i && animation::editor.trial==reload::trial) reload::select(spec.form);
+                if (!i && animation::editor.trial==graphtrace::trial) graphtrace::target(spec.form);
+                if (session->contact.mode == 7) strncpy_s(spec.name, npc->fullName.c_str(), _TRUNCATE);
+            }
+            break;
+        }
+    }
+}
+
+uint32_t record(const RE::BShkbAnimationGraph* wrapper, uint32_t gate, int32_t state,
+                float direction, float goal, float baseline)
+{
+    const char* project = wrapper->projectName.c_str();
+    const auto length = strnlen(project, sizeof(Sample::project));
+    if (!length || length == sizeof(Sample::project)) return UINT32_MAX;
+    const auto slot = atomic_ref(session->reserved).fetch_add(1, memory_order_relaxed);
+    if (slot >= size(session->samples)) {
+        atomic_ref(session->dropped).fetch_add(1, memory_order_relaxed);
+        stopCapture();
+        return UINT32_MAX;
+    }
+    auto& sample = session->samples[slot];
+    const bool manual = session->contact.mode == 2 || session->contact.mode == 3;
+    const auto command = revision.load();
+    sample.phase = manual ? command.phase : atomic_ref(session->phase).load(memory_order_acquire);
+    if (manual) session->appliedX[slot] = command.x;
+    sample.form = wrapper->holder->GetFormID();
+    sample.gate = gate;
+    sample.state = state;
+    sample.direction = direction;
+    sample.goal = goal;
+    sample.baseline = sample.effective = baseline;
+    memcpy(sample.project, project, length + 1);
+    if (session->contact.mode >= 6 && slot >= 7000 && sample.form == 0x14 &&
+        atomic_ref(session->motion.completed).load() == 1) {
+        atomic_ref(session->contact.done).store(1);
+        atomic_ref(session->motion.request).store(2);
+    }
+    return slot;
+}
+
+uint32_t unqueried(const RE::hkbBehaviorGraph* graph)
+{
+    const auto wrapper = reinterpret_cast<const RE::BShkbAnimationGraph*>(graph->userData);
+    if (expired || firstWord(graph) != graphTable || !wrapper || firstWord(wrapper) != wrapperTable ||
+        wrapper->behaviorGraph != graph || !wrapper->holder || firstWord(wrapper->holder) != actorTable)
+        return UINT32_MAX;
+    const auto slot = record(wrapper, 2, 0, 0, 0, 0);
+    if (slot != UINT32_MAX) atomic_ref(session->samples[slot].ready).store(1);
+    return slot;
+}
+
+float query(void* db, const RE::hkbContext* context, int32_t state, float direction, float goal)
+{
+    float baseline = original(db, context, state, direction, goal);
+    if (standalone && !atomic_ref(session->motion.completed).load()) return baseline;
+    if (reinterpret_cast<uintptr_t>(db) != manager || !context || !context->character ||
+        expired.load() || !isfinite(direction) || !isfinite(goal) || !isfinite(baseline)) return baseline;
+    const auto graph = context->character->behaviorGraph.get();
+    if (!graph || firstWord(graph) != graphTable) return baseline;
+    const auto wrapper = reinterpret_cast<const RE::BShkbAnimationGraph*>(graph->userData);
+    if (!wrapper || firstWord(wrapper) != wrapperTable || &wrapper->characterInstance != context->character ||
+        wrapper->behaviorGraph != graph || !wrapper->holder) return baseline;
+    const auto table = firstWord(wrapper->holder);
+    if (table != actorTable && table != playerTable) return baseline;
+    // Controlled two-horse test only: repeat the same observed input (group 5,
+    // seq 2433) through Skyrim's sampler for both graphs, including cold runs.
+    if (session->contact.mode == 7 && session->contact.key == 2433 && state == 60 &&
+        !strcmp(wrapper->projectName.c_str(), "HorseProject")) {
+        direction = 0;
+        goal = 277.073914f;
+        baseline = original(db, context, state, direction, goal);
+    }
+    const auto slot = record(wrapper, *enabled != 0, state, direction, goal, baseline);
+    if (slot == UINT32_MAX) return baseline;
+    auto& sample = session->samples[slot];
+    const auto project = sample.project;
+    const bool playerTrial = table == playerTable && sample.form == 0x14 && strcmp(project, "DefaultMale") == 0;
+    const auto mode = session->contact.mode;
+    if (!standalone && sample.gate && (mode == 4 || mode == 7 || (mode == 2 && !playerTrial))) {
+        sample.effective = inspector::preview(motion::token(graph), sample.form, project, state,
+                                              direction, goal, baseline, session->applied[slot], session->revisions[slot]);
+    }
+    if (session->contact.mode < 4 && sample.phase == 1 && sample.gate &&
+        (table == actorTable || playerTrial) && sample.form >> 24 == 0) {
+        auto edit = session->edit;
+        if (session->contact.mode >= 2) edit.newX = session->appliedX[slot];
+        if (edit.form == sample.form && edit.state == state && !strncmp(edit.project, project, sizeof(edit.project)))
+            sample.effective = edit.evaluate(direction, goal, baseline);
+    }
+    motion::attach(graph, slot, table == playerTable);
+    atomic_ref(sample.ready).store(1, memory_order_release);
+    return sample.effective;
+}
+
+void onMessage(SKSE::MessagingInterface::Message* message)
+{
+    using Messages = SKSE::MessagingInterface;
+    if (message->type == Messages::kPreLoadGame || message->type == Messages::kNewGame) {
+        if (!standalone || atomic_ref(session->motion.completed).load()) stopCapture();
+        return;
+    }
+    if (message->type != Messages::kDataLoaded || original) return;
+    manager = address(402602);
+    const auto table = address(232884);
+    const auto slot = table + sizeof(uintptr_t);
+    const auto expected = address(63823);
+    auto pointer = [](uint64_t id) { return *reinterpret_cast<const uintptr_t*>(address(id)); };
+    if (pointer(401553) != address(402601) || pointer(401554) != address(402600) ||
+        pointer(402596) != manager || pointer(409304) != manager || pointer(402602) != table ||
+        *reinterpret_cast<const uintptr_t*>(slot) != expected) {
+        session->status = 2;
+        return;
+    }
+    graphTable = address(220287);
+    wrapperTable = address(232870);
+    actorTable = address(207886);
+    playerTable = address(208040);
+    enabled = reinterpret_cast<const uint8_t*>(address(385983));
+    if (session->contact.mode == 5) {
+        session->status = *enabled && measureProjects() ? 1 : 6;
+        return;
+    }
+    const bool creatures = session->contact.mode >= 6;
+    const bool survey = session->contact.mode == 4 || session->contact.mode == 7;
+    const bool browser = survey || session->contact.mode == 2 || session->contact.mode == 3;
+    if (survey) inspector::bind(session->save);
+    if (paced()) contact::bind(session->supports);
+    if (animating()) {
+        animation::editor.events = &session->contact;
+        sets::save = &session->sets;
+    }
+    if (creatures) session->motion.request = 1;
+    if (survey || (session->contact.mode && !creatures)) {
+        const auto& edit = session->edit;
+        const auto window = pointer(411349);
+        if ((!survey && (edit.form != 0x14 || edit.state != 0 || edit.heading != 0 || edit.index != 3 ||
+            edit.count < 5 || edit.count > size(edit.points) || memcmp(edit.project, "DefaultMale", 12) ||
+            !(edit.points[2].x == 67.5f && edit.points[3].x == 76 && edit.points[4].x == 80.5f &&
+              edit.points[2].y < edit.points[3].y && edit.points[3].y < edit.points[4].y &&
+              edit.newX == 70 && session->contact.duration > 0))) || !window ||
+            !inspector::install(*reinterpret_cast<void**>(window + 0x18), browser)) {
+            session->status = 5;
+            return;
+        }
+        revision.store({edit.newX, 0});
+    }
+    if ((animating() && !animation::install(session->animation, session->contact.draws)) ||
+        (animation::editor.trial==reload::trial && !reload::install(session->reload,session->contact.draws)) ||
+        (animation::editor.trial==graphtrace::trial && !graphtrace::install(session->debug,session->contact.draws)) ||
+        (browser && !movement::install(session->limits, session->contact.draws, session->motion.completed,
+                                       session->contact.done)) ||
+        !motion::install(&session->motion, creatures || survey ? unqueried : nullptr,
+                         creatures ? spawnCreatures : nullptr, browser, survey && session->contact.key != 2434, standalone) ||
+        (!standalone && (!creatures || paced() || animating()) &&
+         !contact::install(session->contact, session->phase, session->motion.request, session->motion.completed))) {
+        movement::disable();
+        motion::disable();
+        session->status = 4;
+        return;
+    }
+    original = reinterpret_cast<Query>(expected);
+    const auto replacement = reinterpret_cast<uintptr_t>(&query);
+    session->status = REL::safe_write(slot, &replacement, sizeof(replacement), &expected, sizeof(expected)) ? 1 : 3;
+    ready = session->status == 1;
+    if (!ready) {
+        movement::disable();
+        motion::disable();
+    }
+}
+}
+
+void animation::replay(uint32_t form, const char* event, uint32_t privateRequest)
+{
+    if (!animating() || expired || !form) return;
+    SKSE::GetTaskInterface()->AddTask([form, name = std::string(event), privateRequest] {
+        if (expired || atomic_ref(session->contact.done).load()) return;
+        for (unsigned i = 0; i < 2; ++i) {
+            if (session->roster[i].form != form) continue;
+            auto ref = course[i].get();
+            if (!ref || firstWord(ref.get()) != actorTable || ref->GetFormID() != form ||
+                firstWord(reinterpret_cast<const byte*>(ref.get())+0x38) != address(207892)) continue;
+            auto actor=static_cast<RE::Actor*>(ref.get());
+            if (animation::editor.trial==graphtrace::trial && session->debug.smoke==graphtrace::syncGraph)
+                graphtrace::audit(*actor);
+            if (privateRequest) graphtrace::replayPrivate(*actor,privateRequest);
+            else actor->NotifyAnimationGraph(RE::BSFixedString(name.c_str()));
+        }
+    });
+}
+
+namespace inspector {
+namespace {
+    bool survey(Snapshot& data)
+    {
+        if (atomic_ref(session->motion.completed).load() != 1) return false;
+        const auto count = min<uint32_t>(atomic_ref(session->reserved).load(), size(session->samples));
+        uint32_t recent[129]{};
+        uint32_t later[129]{};
+        float elapsed[129]{}, distance[129]{};
+        for (auto i = count; i > 0; --i) {
+            auto& frame = session->motion.frames[i-1];
+            if (!atomic_ref(frame.ready).load() || !frame.graph || frame.graph > 128 || motion::retired(frame.graph)) continue;
+            auto& index = recent[frame.graph];
+            const auto& sample = session->samples[i-1];
+            if (!index) {
+                index = ++data.count;
+                later[frame.graph] = i;
+                auto& row = data.actors[index-1];
+                row.form = sample.form;
+                if ((animating() || (paced() && session->contact.key == 2435)) && sample.form == session->roster[0].form)
+                    data.tuningGraph = frame.graph;
+                movement::snapshot(row.form, row.limits);
+                row.graph = frame.graph;
+                row.step = frame.step;
+                row.slot = i-1;
+                row.queried = sample.gate != 2;
+                row.enabled = sample.gate == 1;
+                row.state = sample.state;
+                row.direction = sample.direction;
+                row.goal = sample.goal;
+                row.sampled = sample.baseline;
+                row.effective = sample.effective;
+                row.stored = frame.variable != UINT32_MAX;
+                row.after = frame.after;
+                row.world = row.rate = -1;
+                row.weight = atomic_ref(frame.output.ready).load() ? frame.output.weight : -1;
+                row.sameLoop = frame.ladder == 2 && frame.before == frame.parameter &&
+                    frame.clips[0].binding == frame.clips[1].binding &&
+                    fabsf(frame.clips[0].localTime-frame.clips[1].localTime) < .001f;
+                const auto& clip = frame.clips[frame.ladder == 2 ? 1 : 0];
+                strcpy_s(row.clip, clip.name);
+                row.localTime = clip.localTime;
+                row.playback = clip.playback;
+                row.binding = clip.binding;
+                strcpy_s(row.project, sample.project);
+                if (sample.form == 0x14) strcpy_s(row.name, "Player");
+                for (const auto& actor : session->roster) {
+                    if (actor.form == sample.form) strncpy_s(row.name, actor.name, sizeof(actor.name)-1);
+                }
+            } else {
+                auto& row = data.actors[index-1];
+                auto& last = later[frame.graph];
+                if (!last) continue;
+                const auto& next = session->motion.frames[last-1];
+                if (row.form != sample.form || strcmp(row.project, sample.project) || frame.step + 1 != next.step ||
+                    !(next.timestep > 0 && next.timestep <= 0.3f)) {
+                    last = 0;
+                    continue;
+                }
+                const auto& clip = frame.clips[frame.ladder == 2 ? 1 : 0];
+                if (last == row.slot + 1 && *row.clip && row.binding == clip.binding &&
+                    !strcmp(row.clip, clip.name) && row.localTime >= clip.localTime)
+                    row.rate = (row.localTime - clip.localTime) / next.timestep;
+                auto& t = elapsed[frame.graph];
+                auto& travel = distance[frame.graph];
+                t += next.timestep;
+                const auto step = hypotf(next.position[0] - frame.position[0], next.position[1] - frame.position[1]);
+                if (step > max(128.f, 1500 * next.timestep)) {
+                    row.jump = true;
+                    last = 0;
+                    continue;
+                }
+                travel += step;
+                last = i;
+                if (t >= 0.5f) {
+                    row.world = travel / t;
+                    last = 0;
+                }
+            }
+        }
+        data.updates = count;
+        sort(data.actors, data.actors + data.count, [](const auto& a, const auto& b) {
+            return a.form != b.form ? a.form < b.form : a.graph < b.graph;
+        });
+        return data.count > 0;
+    }
+
+    // At a footfall, discard the first 150 ms, then use the median horizontal
+    // speed over the following 300 ms. A partial window is never displayed.
+    void stance(Snapshot& data)
+    {
+        const auto& capture = session->contact;
+        const auto& appliedX = session->appliedX;
+        auto count = atomic_ref(session->contact.events).load();
+        if (count > size(capture.tags)) return;
+        while (count) {
+            auto& event = session->contact.tags[--count];
+            if (!atomic_ref(event.ready).load() || event.slot > data.slot) continue;
+            const int side = !strcmp(event.tag, "FootLeft") ? 0 : !strcmp(event.tag, "FootRight") ? 1 : -1;
+            if (side < 0) continue;
+            uint32_t slots[512], n = 0, index = data.slot;
+            while (index != event.slot && index < size(capture.poses) && n < size(slots)) {
+                if (session->samples[index].phase != data.phase || appliedX[index] != appliedX[data.slot]) return;
+                slots[n++] = index;
+                index = contact::previousPose(index);
+            }
+            if (index != event.slot || session->samples[index].phase != data.phase ||
+                appliedX[index] != appliedX[data.slot]) return;
+            float speeds[512], elapsed = 0;
+            unsigned used = 0;
+            while (n && elapsed < 0.45f) {
+                const auto next = slots[--n];
+                const auto& frame = session->motion.frames[next];
+                const auto& a = capture.poses[index];
+                const auto& b = capture.poses[next];
+                const auto dt = frame.timestep;
+                if (!(dt > 0 && dt < 0.1f) || (a.flags & b.flags & 3) != 3 || frame.ladder != 2) return;
+                if (elapsed >= 0.15f && elapsed + dt <= 0.45f) {
+                    if (b.feet[side][2] - frame.position[2] >= 8) return;
+                    speeds[used++] = hypotf(b.feet[side][0] - a.feet[side][0], b.feet[side][1] - a.feet[side][1]) / dt;
+                }
+                elapsed += dt;
+                index = next;
+            }
+            if (elapsed < 0.45f) continue;
+            if (used < 6) return;
+            sort(speeds, speeds + used);
+            data.drift = (speeds[used / 2] + speeds[(used - 1) / 2]) * 0.5f;
+            strcpy_s(data.foot, event.tag);
+            return;
+        }
+    }
+}
+
+bool isStandalone() { return standalone; }
+
+bool captureActive(bool start, bool stop)
+{
+    if (!ready || expired) return false;
+    auto completed = atomic_ref(session->motion.completed);
+    if (start) completed.store(1);
+    if (!completed.load()) return false;
+    if (stop) stopCapture();
+    return !expired;
+}
+
+bool snapshot(Snapshot& data)
+{
+    if (session->contact.mode == 4 || session->contact.mode == 7) return !expired && survey(data);
+    const auto slot = contact::lastPose();
+    if (expired || slot >= size(session->samples)) return false;
+    const auto& sample = session->samples[slot];
+    auto& frame = session->motion.frames[slot];
+    const auto& capture = session->contact;
+    const auto& pose = capture.poses[slot];
+    data.slot = slot;
+    data.phase = sample.phase;
+    data.step = frame.step;
+    data.manual = capture.mode >= 2;
+    data.smoke = capture.mode == 3;
+    if (data.manual) {
+        if (!survey(data)) return false;
+        data.tuningGraph = frame.graph;
+    }
+    data.baseWalk = capture.baseWalk;
+    data.baseRun = capture.baseRun;
+    data.walk = pose.walk;
+    data.run = pose.run;
+    data.request = pose.request;
+    data.goal = sample.goal;
+    data.direction = sample.direction;
+    data.sampled = sample.baseline;
+    data.effective = sample.effective;
+    data.enabled = sample.gate != 0;
+    data.forward = sample.state == 0 && (sample.direction == 0 || (sample.direction > session->edit.previous && sample.direction < 1));
+    copy_n(session->edit.points + 2, 3, data.segment);
+    data.editedX = data.manual ? session->appliedX[slot] : session->edit.newX;
+    data.generated = frame.ladder == 2 && atomic_ref(frame.output.ready).load() &&
+                     !strcmp(frame.clips[0].name, "MT_WalkForwardSlow") && !strcmp(frame.clips[1].name, "MT_WalkForward");
+    data.drift = -1;
+    if (!data.generated) return true;
+    data.weight = frame.output.weight;
+    data.localTime = frame.clips[1].localTime;
+    data.key = capture.key;
+    const auto prev = contact::previousPose(slot);
+    if (prev >= size(session->samples)) return true;
+    const auto& prior = session->motion.frames[prev];
+    if (prior.ladder != 2 || strcmp(prior.clips[1].name, frame.clips[1].name) ||
+        prior.clips[1].binding != frame.clips[1].binding || !(frame.timestep > 0 && frame.timestep < 0.1f)) return true;
+    auto advance = data.localTime - prior.clips[1].localTime;
+    if (advance < 0) advance += capture.duration;
+    if (!(advance > 0 && advance < capture.duration / 2)) return true;
+    data.moving = true;
+    data.clipRate = advance / frame.timestep;
+    data.authoredSpeed = data.clipRate * capture.distance / capture.duration;
+    data.worldSpeed = hypotf(frame.position[0] - prior.position[0], frame.position[1] - prior.position[1]) / frame.timestep;
+    stance(data);
+    return true;
+}
+
+void submit(const Controls& controls)
+{
+    if (controls.editedX > session->edit.points[2].x && controls.editedX < session->edit.points[4].x)
+        revision.store({controls.editedX, controls.preview && !controls.finish ? 1u : revision.load().phase ? 2u : 0u});
+    contact::control(controls.forward, controls.finish);
+}
+
+void drawn()
+{
+    const auto draw = atomic_ref(session->contact.draws).fetch_add(1);
+    if (animation::editor.trial==graphtrace::trial) {
+        const bool courseTest=session->debug.smoke==graphtrace::courseGraph;
+        if (!courseTest && draw==12) SKSE::GetTaskInterface()->AddTask(stageIdlePair);
+        if (session->debug.smoke>=graphtrace::stageGraph) {
+            const bool swap=session->debug.smoke>=graphtrace::swapGraph;
+            // Idle head/tail blends can straddle the requested draw. Give
+            // each request a bounded window to reach a quiet update.
+            const auto restore=courseTest ? graphtrace::courseRestore : graphtrace::restoreAt;
+            const auto start=draw>=restore ? restore :
+                             draw>=graphtrace::installAt ? graphtrace::installAt : graphtrace::discardAt;
+            if ((swap || start==graphtrace::discardAt) && draw>=start && draw<=start+graphtrace::idleWindow) {
+                SKSE::GetTaskInterface()->AddTask([start] {
+                    const auto ref=course[0].get();
+                    if (expired || atomic_ref(session->contact.done).load() || !ref || firstWord(ref.get())!=actorTable ||
+                        ref->GetFormID()!=session->roster[0].form || ref->GetFormID()>>24!=0xff) return;
+                    graphtrace::rebuild(*static_cast<RE::Actor*>(ref.get()),start);
+                });
+            }
+            if (courseTest) {
+                if (draw==160 || draw==320 || draw==400 || draw==410 || draw==500 || draw==640 || draw==780 || draw==1040)
+                    SKSE::GetTaskInterface()->AddTask([draw] { graphCourse(draw); });
+                return;
+            }
+            const unsigned attack=swap ? 340 : 290;
+            if (draw==attack || draw==attack+30 || (swap && (draw==570 || draw==600)))
+                animation::replay(session->roster[draw==attack+30 || draw==600].form,
+                    swap && draw==attack ? "IdleChairSitting" : "attackStart_Attack2");
+        }
+        if (session->debug.smoke==graphtrace::privateEdge) {
+            if (draw==78 || draw==320) animation::replay(session->roster[1].form,"attackStart_Attack2");
+            return; // Subject uses the same panel request as an interactive preview.
+        }
+        if (session->debug.smoke==graphtrace::lifetime) {
+            if (draw==180 || draw==216 || draw==236)
+                SKSE::GetTaskInterface()->AddTask([draw] { cycleHorse(draw); });
+            if (draw==290 || draw==320)
+                animation::replay(session->roster[draw==320].form,"attackStart_Attack2");
+        }
+        const bool bear=session->debug.smoke==2;
+        const unsigned first=bear ? 8 : 48, second=bear ? 11 : 78;
+        if (session->debug.smoke && (draw==first || draw==second))
+            animation::replay(session->roster[draw==second].form,
+                session->debug.smoke==graphtrace::transitionFixture && draw==first ? "HLE_Attack2" : "attackStart_Attack2");
+        return;
+    }
+    if (animation::editor.trial==reload::trial) {
+        if (draw==12) SKSE::GetTaskInterface()->AddTask(stageIdlePair);
+        reload::automate(session->roster[1].form);
+        return reload::receive();
+    }
+    if (sets::enabled() && draw%30 == 5) SKSE::GetTaskInterface()->AddTask([] {
+        if (expired || !sets::enabled()) return;
+        for (unsigned i=0; i<(session->sets.smoke ? 4u : 2u); ++i) {
+            const auto ref = course[i].get();
+            if (ref && firstWord(ref.get()) == actorTable && ref->GetFormID() == session->roster[i].form)
+                sets::inspect(static_cast<RE::Actor*>(ref.get()));
+        }
+    });
+    if (paced() && draw == 150)
+        SKSE::GetTaskInterface()->AddTask(startCourse);
+    if (animating() && animation::editor.trial == animation::combatTrial) {
+        // Let the combat tree choose the event. Never replay a clip in this trial.
+        const unsigned first = draw==70 ? 0u : 2u;
+        if (!first || (session->sets.smoke && draw==150)) SKSE::GetTaskInterface()->AddTask([first] {
+            if (expired || atomic_ref(session->contact.done).load()) return;
+            auto ref = course[first].get();
+            auto target = course[first+1].get();
+            if (!ref || firstWord(ref.get()) != actorTable || ref->GetFormID() != session->roster[first].form ||
+                !target || firstWord(target.get()) != actorTable || target->GetFormID() != session->roster[first+1].form ||
+                ref->GetParentCell() != target->GetParentCell()) return;
+            auto actor = static_cast<RE::Actor*>(ref.get());
+            auto prey = static_cast<RE::Actor*>(target.get());
+            if (!actor->GetActorRuntimeData().currentProcess || !prey->GetActorRuntimeData().currentProcess) return;
+            auto values = actor->AsActorValueOwner();
+            if (!values || firstWord(values) != address(207896)) return;
+            values->SetBaseActorValue(RE::ActorValue::kConfidence, 4.f);
+            values->SetBaseActorValue(RE::ActorValue::kAggression, 3.f);
+            if (values->GetActorValue(RE::ActorValue::kConfidence) == 4.f &&
+                values->GetActorValue(RE::ActorValue::kAggression) == 3.f) actor->StartCombat(prey);
+        });
+        return;
+    }
+    if (animating() && animation::editor.trial >= 5) {
+        // A bear already entering LayDown can ignore an attack. Retry only
+        // if its movement agent never read the requested clip.
+        if (draw != 5 && draw != 90 && draw != 225 && draw != 370) return;
+        auto& m = session->animation;
+        const auto n = min<uint32_t>(atomic_ref(m.count).load(), size(m.samples));
+        for (unsigned i=0; i<2; ++i) {
+            const auto form = session->roster[i].form;
+            const char* clip = i ? "AttackLeft1[Mirrored]" : "AttackLeft1";
+            if (none_of(m.samples,m.samples+n,[&](auto& d) {
+                return atomic_ref(d.ready).load() && d.actor == form && !strcmp(animation::editor.clips[d.clip].name,clip);
+            })) animation::replay(form,draw == 90 ? "idleLayExit" :
+                                      i ? "attackStart_AttackRight1" : "attackStart_AttackLeft1");
+        }
+    } else if (animating() && animation::editor.trial && (draw == 70 || (draw == 400 && animation::editor.trial == 1)))
+        for (unsigned i = 0; i < 2; ++i)
+            animation::replay(session->roster[i].form, "attackStart_Attack2");
+}
+
+void finishSurvey()
+{
+    sets::finish();
+    animation::disable();
+    atomic_ref(session->contact.done).store(1);
+    atomic_ref(session->motion.request).store(2);
+}
+}
+
+SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* skse)
+{
+    if (skse->RuntimeVersion() != SKSE::RUNTIME_SSE_1_7_104) return false;
+    session = openSession();
+    if (!session) return false;
+    SKSE::Init(skse, {.log = false, .trampoline = animating(), .trampolineSize = 192});
+    const auto messages = SKSE::GetMessagingInterface();
+    if (messages && messages->RegisterListener(onMessage)) return true;
+    REX::W32::UnmapViewOfFile(session);
+    return false;
+}
