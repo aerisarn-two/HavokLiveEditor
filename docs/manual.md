@@ -87,7 +87,7 @@ Select a horse moving steadily and choose **F6 → SpeedData**. The aim is to ma
 
 ### Adjust one point
 
-1. Use **Follow** to see the current **State** and **Heading**. Heading `0` is forward. For the illustrated trot, select state `60`, heading `0` and point `12`. Other gaits can use different curves.
+1. Use **Follow** to see the current **State** and **Heading**. Heading `0` means forward relative to the horse, even if its path crosses the room diagonally. For the illustrated trot, select state `60`, heading `0` and point `12`.
 2. The horizontal axis is **Y**, the requested speed in units per second. The vertical axis is **X**, the blend value returned to the graph. Use **←/→** to choose a point and **PgUp/PgDn** to change X by 0.5. Hold **Shift** for 0.1.
 3. Press **F8** to compare, or drag the point vertically for immediate preview. **Undo** and **Redo** step through draft changes. **Home** resets the draft. **Insert** switches between the graph and MOVT.
 4. Check **Goal**, **Sample** and **Effective** together. In the example the same goal, 277.07, gives 282.976 before and 278.686 after. **MATCH** means the graph stored the effective value. Watch the feet and compare **Clip rate** at similar **World XY**.

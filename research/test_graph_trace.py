@@ -499,14 +499,18 @@ class GraphBlendTest(unittest.TestCase):
             report(self.data,"blend")
 
 
-class GraphCourseTest(unittest.TestCase):
+class CourseCapture(unittest.TestCase):
     def setUp(self):
-        path = OUT/"graph-course.json"
+        path = OUT/f"graph-{self.mode}.json"
         if not path.exists():
-            self.skipTest("Run actors.py --graph-smoke course first")
+            self.skipTest(f"Run actors.py --graph-smoke {self.mode} first")
         self.data = json.loads(path.read_bytes())
         self.data["queries"] = [json.loads(line) for line in path.with_suffix(".jsonl").read_text().splitlines()]
         self.debug = self.data["debug"]
+
+
+class GraphCourseTest(CourseCapture):
+    mode = "course"
 
     def test_control_uses_subject_target(self):
         paths = self.debug["paths"]
@@ -536,6 +540,46 @@ class GraphCourseTest(unittest.TestCase):
                 r["frame"]["position"] = [0,0,0]
         with self.assertRaisesRegex(RuntimeError,"No world travel"):
             report(self.data,"course")
+
+    def test_direction_bound_to_turn_delta(self):
+        private = self.debug["files"][1]
+        names = [v["name"] for v in private["variables"]]
+        link, = [b for n in private["nodes"] if n["name"]=="BSSpeedSamplerModifier"
+                 for b in n["bindings"] if b["member"]=="direction"]
+        link["variable"] = names.index("TurnDelta")
+        with self.assertRaisesRegex(RuntimeError,"sampler direction binding"):
+            report(self.data,"course")
+
+    def test_sampler_uses_world_bearing(self):
+        row = next(r for r in self.data["queries"] if r["form"]==self.debug["actors"][0] and r["goal"]>0)
+        row["direction"] = .125
+        with self.assertRaisesRegex(RuntimeError,"Wrong locomotion input"):
+            report(self.data,"course")
+
+
+class GraphAngleTest(CourseCapture):
+    mode = "angle"
+
+    def test_target_snapped_away(self):
+        path = self.debug["paths"][1]
+        path["targetXY"][0] = path["startXY"][0]
+        with self.assertRaisesRegex(RuntimeError,"diagonal target offset"):
+            report(self.data,"angle")
+
+    def test_diagonal_travel_without_consumption(self):
+        # Leave the actual displacement and every Direction query intact,
+        # but omit the following blend input for non-forward samples.
+        omit = set()
+        for r in self.data["queries"]:
+            if r["form"]!=self.debug["actors"][0]:
+                continue
+            m = r["frame"]
+            if (m["graph"],m["step"]) in omit:
+                m.pop("parameter",None)
+            if .001<r["direction"]<.999:
+                omit.add((m["graph"],m["step"]+1))
+        with self.assertRaisesRegex(RuntimeError,"No non-forward sample consumed"):
+            report(self.data,"angle")
 
 
 class PrivateTransitionTest(unittest.TestCase):

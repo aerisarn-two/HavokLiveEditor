@@ -34,24 +34,32 @@ def trace_course(va,command,pointer,session):
             continue
         if "graphCourse" not in command("bt"):
             continue
-        forms = []
+        forms,positions = [],[]
         for reg,slot in zip(("rcx","rdx"),(len(calls),len(calls)+2)):
             ref = int(command("print $"+reg).strip(),16)
             form = pointer(ref+0x14)&0xffffffff
             require(form==ACTOR.unpack_from(session,ROSTER+slot*ACTOR.size)[0],"Wrong course actor")
             forms.append(f"{form:08X}")
-        calls.append(dict(actor=forms[0],target=forms[1],draw=TRIAL.unpack_from(session,CONTACT)[3]))
+            positions.append(struct.unpack("<ff",pointer(ref+0x54).to_bytes(8,"little")))
+        calls.append(dict(actor=forms[0],target=forms[1],draw=TRIAL.unpack_from(session,CONTACT)[3],
+                          startXY=positions[0],targetXY=positions[1]))
         if len(calls)==2:
             command(f"delete break {path}")
     raise RuntimeError("Missed end of graph course")
 
 
-def verify_course(data):
+def verify_course(data,*,angled=False):
     from graph_trace import STOCK, REVISION, ISOLATED_HASHES
     d = data["debug"]
     first,peer = d["actors"]
     require(d["assets"]==ISOLATED_HASHES and [g["hash"] for g in d["files"]]==[STOCK,REVISION],
             "Wrong course assets")
+    for g in d["files"]:
+        links = [b for n in g["nodes"] if n["name"]=="BSSpeedSamplerModifier"
+                 for b in n["bindings"] or [] if b["member"]=="direction"]
+        require(len(links)==1 and links[0]["kind"]==0 and links[0]["variable"]==45 and
+                g["variables"][45]["name"]=="Direction" and g["variables"][45]["type"]==4,
+                "Unexpected horse sampler direction binding")
     require([p["actor"] for p in d["paths"]]==[first,peer] and
             len({p["target"] for p in d["paths"]})==2 and all(
                 data["roster"][p["target"]]["project"]=="ChickenProject" for p in d["paths"]),
@@ -134,7 +142,7 @@ def verify_course(data):
                     require(r["after"]==words[r["phase"]],"Channel disagrees with holder")
                     require(frame["words"][int(r["phase"])]==(r["after"] & 0xffffffff),
                             "Channel disagrees with graph frame")
-        result = measure(d,actor,groups[1],samples,index,observed)
+        result = measure(d,actor,groups[1],samples,index,observed,angled=angled)
         active = {f["seq"]:f for f in groups[1]}
         receipts = []
         for tag in data["tags"]:
@@ -152,11 +160,15 @@ def verify_course(data):
     require(templates[1]!=templates[2],"Private template shared with control")
     for result in results:
         print(result)
+    if angled:
+        require(results[0]["offAxisBlends"]>0,"No non-forward sample consumed on private graph")
+        print("Non-forward input consumed by both horses:",all(r["offAxisBlends"] for r in results))
     return results
 
 
-def measure(debug,actor,frames,samples,index,audits):
-    start = next(p["draw"] for p in debug["paths"] if p["actor"]==actor)
+def measure(debug,actor,frames,samples,index,audits,*,angled=False):
+    path = next(p for p in debug["paths"] if p["actor"]==actor)
+    start = path["draw"]
     motion = [f for f in frames if f["draw"]>=start]
     states = [variables(debug,f) for f in motion]
     require(states and states[0]["Speed"]==states[0]["iSyncIdleLocomotion"]==0 and
@@ -176,7 +188,7 @@ def measure(debug,actor,frames,samples,index,audits):
     require(moving,"No moving channel audit")
     distance = 0
     active = []
-    blends = 0
+    blended = set()
     for previous,f,v in zip(motion,motion[1:],states[1:]):
         m = samples[f["seq"]]["frame"]
         machines = {index[n["source"]][1]["name"]:n["value"] for n in f["nodes"]
@@ -186,14 +198,36 @@ def measure(debug,actor,frames,samples,index,audits):
             if m.get("parameter",0)>0 and "ForwardLocomotionBehavior" in machines:
                 require(m["parameter"]==m["before"]==samples[previous["seq"]]["effective"],
                         "Forward blend did not consume previous sample")
-                blends += 1
+                blended.add(previous["draw"])
     require(len(active)>=60,"No sustained locomotion")
-    require(blends>=30,"Missing forward blend observations")
+    require(len(blended)>=30,"Missing forward blend observations")
+    dx = dy = 0.
     for a,b in zip(active,active[1:]):
         if b["step"]==a["step"]+1:
-            distance += math.dist(*(samples[f["seq"]]["frame"]["position"][:2] for f in (a,b)))
+            p,q = (samples[f["seq"]]["frame"]["position"][:2] for f in (a,b))
+            distance += math.dist(p,q)
+            dx += q[0]-p[0]
+            dy += q[1]-p[1]
     require(distance>100,"No world travel")
     speed = onset("Speed")
     selector = onset("iSyncIdleLocomotion")
-    return dict(actor=actor,graph=frames[0]["graph"],speed=speed,selector=selector,lag=selector-speed,
-                sampled=onset("HorseSpeedSampled"),active=len(active),blends=blends,travel=distance,audits=moving)
+    result = dict(actor=actor,graph=frames[0]["graph"],speed=speed,selector=selector,lag=selector-speed,
+                  sampled=onset("HorseSpeedSampled"),active=len(active),blends=len(blended),travel=distance,audits=moving)
+    if angled:
+        # A diagonal request in world space need not imply lateral motion
+        # in actor space. Check the real endpoints after navmesh placement.
+        require("startXY" in path and "targetXY" in path,"Missing path positions")
+        x,y = path["startXY"]
+        tx,ty = path["targetXY"]
+        require(abs(tx-x-175)<.01 and abs(ty-y-550)<.01,"Unexpected diagonal target offset")
+        require(dx>50 and dy>50,"No diagonal course")
+        headings = [(f["draw"],samples[f["seq"]]["direction"]) for f in active]
+        require(all(0<=v<=1 for _,v in headings),"Invalid normalized Direction")
+        # Exclude near-forward noise on both sides of the wrap.
+        off_axis = [(draw,v) for draw,v in headings if .001<v<.999]
+        result.update(deltaXY=(dx,dy),worldDegrees=math.degrees(math.atan2(dx,dy)),
+                      turns=sum(v["TurnDelta"]!=0 and v["Speed"]>0 for v in states),
+                      directionRange=(min(v for _,v in headings),max(v for _,v in headings)),
+                      offAxis=len(off_axis),firstOffAxis=next(iter(off_axis),None),
+                      offAxisBlends=sum(draw in blended for draw,_ in off_axis))
+    return result

@@ -292,6 +292,9 @@ id	rva	kind	name
 38327	0x6c07a0	code	PollActorPitch
 38329	0x6c0840	code	PollActorRoll
 38325	0x6c0700	code	PollActorDirection
+42777	0x7c6d60	code	UpdateNormalizedActorDirection
+37960	0x6af1b0	code	ReadActorDirectionRadians
+39877	0x7233d0	code	ReadProcessDirectionRadians
 38333	0x6c0980	code	PollActorTurnDelta
 38328	0x6c07f0	code	PollActorPitchDelta
 38334	0x6c09d0	code	PollActorWeaponSpeed

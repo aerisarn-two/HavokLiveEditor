@@ -264,7 +264,16 @@ and return at +80. All six audits and the restore passed. Same-build
 `sync` (#132, .20 s) reproduced the delay; `swap` (#132, .10 s) did not.
 HitFrame stayed at .566667 s in all 18 attacks.
 
-Next: test a nonzero `Direction` on an angled course.
+**[Angled course](research/README.md#angled-course-and-actor-direction-ae-17104-2026-12-25).**
+The first spawn-only attempt missed a moving audit. Placing the two
+targets at request time gave real diagonal travel on both horses
+(DLL `70f7296c…`, Replay `f3ea4aaf…`). A G17 → G21 → G22 consumed eight
+`Direction=.5` samples during braking; B G18 turned but stayed at zero.
+All 14 periodic audits missed the brief nonzero interval. 623 blend checks,
+90 tests and 13 offline modes passed.
+
+Next: reproduce braking on stock and private graphs on the same path,
+auditing the channel on the first non-forward sample of each run.
 Check a non-stock character's binding order in a live loose profile before
 generalizing structural edits. Track the intermittent pose fault.
 Save/load and view switches during structural replacement, synchronized

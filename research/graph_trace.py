@@ -19,7 +19,8 @@ HORSE = "meshes/actors/horse/behaviors/horsebehavior.hkx"
 STOCK = "4c8bb97e7cff2bce9a19ceb78fa72193fa7a2afeaf88e2747e3c08371648fb2c"
 FIXTURE = "93821dbb6b2132c92c351cd127c8ab81fcc6986e95063a721c243e14d5e62246"
 LIFETIME = ("lifetime","replace")
-ISOLATED = ("stage","swap","sync","blend","course")
+COURSES = ("course","angle")
+ISOLATED = ("stage","swap","sync","blend",*COURSES)
 REVISION = "b18dd66911cf65396bc9851e8f8ff877a9f2977921770295ea0ed6b3263e390d"
 PRIVATE = HORSE.replace("horsebehavior","hle01behavior")
 ISOLATED_HASHES = {
@@ -109,6 +110,7 @@ class Graph:
         for key,expected in self.manifest["hashes"].items():
             require(events.index["hashes"].get(key,expected)==expected,f"Changed project asset: {key}")
         self.smoke = smoke
+        self.course = smoke in COURSES
         self.clock = (not base and self.project=="HorseProject" and not animation.loose and not events.loose and
                       self.files[0]["hash"]==STOCK)
         require(smoke not in ("step","private",*LIFETIME,*ISOLATED) or self.clock,"Trial requires stock HorseProject")
@@ -127,7 +129,7 @@ class Graph:
                     out.write(Path(self.loose[key]).read_bytes())
             require(digest(dest.read_bytes())==expected,"Project changed during staging: "+key)
         modes = {None:0,"horse":1,"bear":2,"step":3,"lifetime":4,"replace":4,"transition":5,"private":6,
-                 "stage":7,"swap":8,"sync":9,"course":10,"blend":11}
+                 "stage":7,"swap":8,"sync":9,"course":10,"blend":11,"angle":12}
         struct.pack_into("<I",session,GRAPH,modes[self.smoke])
         self.candidate = None
         if self.smoke in ISOLATED:
@@ -513,9 +515,9 @@ def report(data,smoke):
     check_capture(trace)
     if smoke=="private":
         return private_report(data)
-    if smoke=="course":
+    if smoke in COURSES:
         from graph_course import verify_course
-        return verify_course(data)
+        return verify_course(data,angled=smoke=="angle")
     if smoke in ISOLATED:
         from graph_lifetime import isolated_report
         results = isolated_report(data,smoke!="stage",stock_input=smoke=="blend")
@@ -563,7 +565,7 @@ def trial(args,capture):
                                         root/"history",args.project)
             capture(args,name,animation=animation,graph=Graph(animation,args.graph_smoke,base))
     data = json.loads((OUT/(name+".json")).read_text())
-    if args.graph_smoke=="course":
+    if args.graph_smoke in COURSES:
         data["queries"] = [json.loads(line) for line in (OUT/(name+".jsonl")).read_text().splitlines()]
     if not args.graph_smoke and "manifest" in data["debug"]:
         debug = data["debug"]

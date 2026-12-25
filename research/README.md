@@ -2508,7 +2508,65 @@ Each run ended at `+0x8f8de0`, with the stock graph restored, no dropped
 signals and the temporary Data and INI removed. All 12 offline graph modes
 and 86 research tests passed. The Release build
 `8f88d9f2…` linked with both SKSE exports and no external managed runtime.
-Next: try an angled course and check `Direction` against the sampler.
+
+### Angled course and actor direction (AE 1.7.104, 2026-12-25)
+
+`--graph-smoke angle` (HLEJ 12) uses the `course` rebuild, path fraction,
+stagger, audits and restore. Capture the two XY pairs from RCX/RDX +0x54
+at 37893, not from intended spawn positions. Compare displacement between
+adjacent active steps with graph and sampler direction. No speed edits or
+variable migration.
+
+**First run rejected** (`build/havok-live/angle-01/`, DLL `49aed4d7…`).
+Spawning at X −1825 with targets at −1510 did not produce the requested
+diagonal. At draw 321 FF000807 was at (−1821,1355), FF00080D at
+(−1900,2078). A only moved for 49 speed updates, between channel audits.
+Both path stops were real but the run failed `No moving channel audit`.
+
+**Static evidence.** Slot 1 of 207557 points to 38325, which calls 42777
+and stores the float at channel +0x18. One branch returns the previous
+value; the other calls 37960 → 39877 through Actor +0xf8, process +8,
+float +0xb8. The latter path wraps radians using 2π (`+0x17ed6a0`) and
+multiplies by 1/(2π) (`+0x191c7ac`). The code compares against .25, .75
+and .5. These comparisons do not establish which path was taken. The
+stock horse binds REAL `Direction` #45 to `BSSpeedSamplerModifier.direction`.
+The 0.001-turn exclusion around forward in the report is a measurement
+filter, not a game threshold or a change to the sampler.
+
+**Second run: diagonal travel on both, non-forward input only on A.**
+Use the straight-course starts. Just before each request, move only its
+temporary chicken target by setting its position to the horse's current
+position plus (175,550,0). WineDbg confirmed both offsets at `+0x6a9950`
+via `graphCourse` (`plugin.cpp:277`), FF000812 → FF000818 at draw 321 and
+FF000815 → FF000835 at 411. Final stop `+0x8f8de0`. A discarded, installed
+and restored at 201/271/946 (G17 → G21 → G22); B kept G18. 2,166 frames,
+6,163 signals, no drops. Both selectors and sampled speeds rose at the
+first positive Speed update.
+
+| Horse | Locomotion → idle draws | Active / blend checks | Travel; net active XY (units) | Bearing from +Y | Moving updates with TurnDelta ≠ 0 |
+|---|---|---|---|---|---|
+| A private | 362 → 632 | 270 / 269 | 525.45; (+113.08,+487.08) | 13.07° | 180 |
+| B stock | 427 → 773, 851 → 861 | 356 / 354 | 554.78; (+68.79,+511.42) | 7.66° | 102 |
+
+During braking on A (617–624), `Speed` fell from 116.931 to 64.431.
+Graph #45 and the state-60 sampler agreed on .5 turns. #53 received
+124.771 → 120.243; the forward blend consumed all eight values on
+618–625, including the last one after `Direction` returned to zero.
+B stayed at zero. All 14 channel audits passed **at zero**; none fell
+inside that interval. This is neither sustained strafing nor evidence
+that replacement caused the difference. Next, repeat on the same path
+with each graph and schedule an audit at the first non-forward sample.
+Record its actual order relative to the next graph update.
+
+`build/havok-live/graph-angle.json` SHA-256
+`5ba884eee7e99c4df235ceb6398bd6078bc990affa89b082e72c23b01b55e341`,
+JSONL `c18a34e0…`, log `eccb84c5…`. Debug DLL
+`70f7296cdb95c2628d8d9250aba6e7b5f08fd28c4ad8e83f14bfd7d652c8577f`,
+Replay `f3ea4aafa544c6db498f149cd336f0db40e4673d45c32fc51ba143685ac17323`,
+HKSK `d59b780d…`. Independent replay: 6,508/6,508 state matches, max error
+0, 45,154 MOVT reads without edits. Verified 419 IDs, 70 RTTI tables,
+92 slots, 90 research tests and all 13 offline modes. Recheck with
+`python3 HavokLiveEditor/research/actors.py --graph-smoke angle --offline`.
 
 ### Deferred calibration experiments
 

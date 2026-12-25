@@ -282,7 +282,7 @@ def capture(args, name, writer=None, cold=False, *, gait=None, rigs=None, animat
                 else:
                     group = [a for a in select(plan) if a["project"].casefold() == args.project.casefold()] * 2
                 require(len(group) == 2, f"Unknown creature project: {args.project}")
-                if graph and args.graph_smoke=="course":
+                if graph and graph.course:
                     target, = [a for a in select(plan) if a["project"]=="ChickenProject"]
                     group += [target,target]
                 if sets and args.combat:
@@ -300,7 +300,7 @@ def capture(args, name, writer=None, cold=False, *, gait=None, rigs=None, animat
                 require(bp and f"Stopped on breakpoint {bp[1]} at " in command("cont", 80), "Missing first query")
                 require(session[16] == 1, f"Actor plugin startup failed: status {session[16]}")
                 command(f"delete break {bp[1]}")
-                if graph and args.graph_smoke=="course":
+                if graph and graph.course:
                     from graph_course import trace_course
                     graph.paths = trace_course(va,command,pointer,session)
                     return
@@ -357,11 +357,11 @@ def capture(args, name, writer=None, cold=False, *, gait=None, rigs=None, animat
         data["roster"] = inventory
         if graph:
             data["debug"] = graph.decode(session)
-            if args.graph_smoke in ("sync","blend","course"):
+            if graph.course or args.graph_smoke in ("sync","blend"):
                 forms = {r["seq"]:r["form"] for r in rows}
                 for tag in data["tags"]:
                     tag["actor"] = forms[tag["seq"]]
-            if args.graph_smoke=="course":
+            if graph.course:
                 data["debug"].update(paths=graph.paths, assets=graph.assets)
             if args.graph_smoke in ("lifetime","replace","stage","swap","sync","blend"):
                 data["debug"]["lifetime"] = graph.lifetime
@@ -493,7 +493,7 @@ if __name__ == "__main__":
     parser.add_argument("--combat", action="store_true", help="use a deer target for the SetData inspector")
     tests = parser.add_mutually_exclusive_group()
     tests.add_argument("--inspect-graph", action="store_true", help="inspect live nodes for --project")
-    tests.add_argument("--graph-smoke", choices=("horse","bear","step","lifetime","transition","replace","private","stage","swap","sync","blend","course"),
+    tests.add_argument("--graph-smoke", choices=("horse","bear","step","lifetime","transition","replace","private","stage","swap","sync","blend","course","angle"),
                        help="trace paired Attack2 transitions, horse graph recreation or a new HKX edge")
     tests.add_argument("--reload-smoke", choices=("pose","duration","event","motion"),
                        help="verify one HKX change, save and cold-load in disposable Data")

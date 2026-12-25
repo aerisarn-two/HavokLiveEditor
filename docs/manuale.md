@@ -60,7 +60,7 @@ Seleziona un cavallo che avanza a velocità costante e apri **F6 → SpeedData**
 
 ![Curva del trotto, punto 12, velocità richiesta 277,07](../screenshots/creature-guide/speed.png)
 
-1. **Follow** segue lo stato e la direzione correnti. Per il trotto dell’esempio scegli stato `60`, direzione `0` (avanti) e punto `12`.
+1. **Follow** segue lo stato e la direzione correnti. La direzione `0` indica che il cavallo procede in avanti, anche se attraversa la stanza in diagonale. Per il trotto dell’esempio scegli stato `60`, direzione `0` e punto `12`.
 2. Sull’asse orizzontale trovi **Y**, la velocità richiesta. In verticale trovi **X**, il valore che regola la combinazione delle animazioni. Seleziona un punto con **←/→** e regola X con **PagSu/PagGiù** di 0,5, oppure di 0,1 tenendo **Maiusc**.
 3. Premi **F8** per il confronto o trascina il punto in verticale per un’anteprima immediata. **Undo** e **Redo** annullano e ripetono le modifiche alla bozza. **Home** la azzera. **Ins** alterna grafo e MOVT.
 4. A parità di **Goal**, confronta **Sample** ed **Effective**. Nell’esempio si passa da 282,976 a 278,686. **MATCH** conferma che il grafo ha registrato il valore. Confronta il ritmo della clip a velocità **World XY** simile.

@@ -425,7 +425,7 @@ namespace {
 
 bool install(Capture& data,uint32_t& counter)
 {
-    if (data.smoke>blendGraph || data.clock || data.count || data.dropped || !load()) return false;
+    if (data.smoke>angleGraph || data.clock || data.count || data.dropped || !load()) return false;
     if (data.smoke>=lifetime && strcmp(animation::editor.project,"HorseProject")) return false;
     capture=&data;
     draws=&counter;
@@ -549,7 +549,7 @@ void target(uint32_t form) { subject=form; }
 void audit(RE::Actor& actor)
 {
     Manager manager;
-    if (!enabled || (!transfersBlend(capture->smoke) && capture->smoke!=courseGraph) ||
+    if (!enabled || (!transfersBlend(capture->smoke) && !isCourse(capture->smoke)) ||
         !actor.GetAnimationGraphManagerImpl(manager) || !manager) return;
     RE::BSSpinLockGuard lock(manager->GetRuntimeData().updateLock);
     if (manager->graphs.size()!=1) return;
@@ -665,7 +665,7 @@ void rebuild(RE::Actor& actor,uint32_t draw)
     RE::BSSpinLockGuard lock(before->GetRuntimeData().updateLock);
     if (before->graphs.size()!=1 || before->GetRuntimeData().activeGraph) return;
     auto old=before->graphs[0].get();
-    const auto restoreDraw=capture->smoke==courseGraph ? courseRestore : restoreAt;
+    const auto restoreDraw=isCourse(capture->smoke) ? courseRestore : restoreAt;
     const bool restore=draw==restoreDraw;
     if (!old || old->holder!=&actor || !old->rootNode || !old->projectName.c_str() ||
         owner(old->behaviorGraph)!=(restore?2:1) ||
@@ -680,7 +680,7 @@ void rebuild(RE::Actor& actor,uint32_t draw)
             idle=static_cast<Machine*>(info.nodeClone)->currentStateID==0;
     }
     if (!idle) return;
-    if (capture->smoke==courseGraph) {
+    if (isCourse(capture->smoke)) {
         float speed;
         if (!old->GetGraphVariableFloat(RE::BSFixedString("Speed"),speed) || speed!=0) return;
     }
@@ -778,7 +778,7 @@ void disable() { enabled=false; resume(); }
 bool followSwap() { return enabled && capture->smoke>=swapGraph; }
 bool finished()
 {
-    if (capture->smoke==courseGraph) return drawID()>=1090;
+    if (isCourse(capture->smoke)) return drawID()>=1090;
     return capture->smoke && drawID()>=(followSwap() ? 750u :
         capture->smoke==lifetime || capture->smoke==privateEdge || capture->smoke==stageGraph ? 460u : 220u);
 }

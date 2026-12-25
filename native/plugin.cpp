@@ -263,9 +263,18 @@ void graphCourse(unsigned draw)
         if (draw!=410) graphtrace::audit(*actor);
         if (draw!=320+90*i) continue;
         const auto target=course[i+2].get();
-        if (target && firstWord(target.get())==actorTable && target->GetFormID()==session->roster[i+2].form &&
-            target->GetFormID()>>24==0xff && target->GetParentCell()==actor->GetParentCell())
-            actor->StartPathToReference(target.get(),.6f);
+        if (!target || firstWord(target.get())!=actorTable || target->GetFormID()!=session->roster[i+2].form ||
+            target->GetFormID()>>24!=0xff || target->GetParentCell()!=actor->GetParentCell()) continue;
+        if (session->debug.smoke==graphtrace::angleGraph) {
+            // A spawned target can snap to a distant vertex and then wander.
+            // Place just the target at request time; measure both actual XYs.
+            if (reinterpret_cast<const uintptr_t*>(actorTable)[0xa9]!=address(37309)) continue;
+            auto p=actor->GetPosition();
+            p.x+=175.f;
+            p.y+=550.f;
+            static_cast<RE::Actor*>(target.get())->SetPosition(p,true);
+        }
+        actor->StartPathToReference(target.get(),.6f);
     }
 }
 
@@ -300,7 +309,7 @@ void spawnCreatures()
             if (!npc || !id || npc->GetFormID() != id || firstWord(npc) != address(195816)) continue;
             auto position = player->GetPosition();
             const float angle = 2.399963f * i;
-            if (animation::editor.trial==graphtrace::trial && session->debug.smoke==graphtrace::courseGraph) {
+            if (animation::editor.trial==graphtrace::trial && graphtrace::isCourse(session->debug.smoke)) {
                 // QASmoke snaps adjacent starts to overlapping positions.
                 // Put A ahead on the known walkable strip and let B follow.
                 position.x = -1700.f;
@@ -867,7 +876,7 @@ void drawn()
         return;
     }
     if (animation::editor.trial==graphtrace::trial) {
-        const bool courseTest=session->debug.smoke==graphtrace::courseGraph;
+        const bool courseTest=graphtrace::isCourse(session->debug.smoke);
         if (!courseTest && draw==12) SKSE::GetTaskInterface()->AddTask(stageIdlePair);
         if (session->debug.smoke>=graphtrace::stageGraph) {
             const bool swap=session->debug.smoke>=graphtrace::swapGraph;

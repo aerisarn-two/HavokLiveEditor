@@ -125,6 +125,7 @@ python3 HavokLiveEditor/research/actors.py --graph-smoke swap --screenshot
 python3 HavokLiveEditor/research/actors.py --graph-smoke sync --screenshot
 python3 HavokLiveEditor/research/actors.py --graph-smoke blend --screenshot
 python3 HavokLiveEditor/research/actors.py --graph-smoke course --screenshot
+python3 HavokLiveEditor/research/actors.py --graph-smoke angle --screenshot
 python3 HavokLiveEditor/research/actors.py --graph-smoke bear --offline
 python3 -m unittest discover -s HavokLiveEditor/research -p 'test_graph_trace.py'
 ```
@@ -185,6 +186,16 @@ The structural tests run in temporary Data:
   `travel` sums horizontal distances only between adjacent active locomotion
   frames. Keep both `graph-course.json` and `graph-course.jsonl` for replay.
   The paths have different lengths; do not use their totals as a speed ratio.
+- `angle` places each target diagonally ahead just before requesting the path.
+  Keep `graph-angle.json` and `graph-angle.jsonl`. Compare the debugger's
+  `startXY` and `targetXY` with the actual `deltaXY` from active steps.
+  `worldDegrees` is measured from world +Y toward +X. `directionRange`
+  uses the graph's normalized turns, checked against each sampler query.
+  `offAxis` counts active samples more than 0.001 turn from forward.
+  `offAxisBlends` counts how many of those samples the next forward blend
+  consumed. Replay requires at least one on the private graph and reports
+  whether both horses supplied one. A diagonal path or a nonzero `TurnDelta`
+  alone does not count.
 
 Output: `build/havok-live/graph-<mode>.json` for the tests,
 `graph-<project>.json` for interactive sessions. `debug.files` records
