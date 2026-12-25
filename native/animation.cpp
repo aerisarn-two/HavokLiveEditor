@@ -6,6 +6,8 @@
 #include "sets.h"
 #include "reload.h"
 #include "graph.h"
+#include "desktop.h"
+#include "capture_gate.h"
 
 namespace animation {
 Editor editor{};
@@ -34,7 +36,7 @@ namespace {
     float (*decodeHalf)(uint16_t);
     uintptr_t actorTable;
     uint32_t* draws;
-    atomic_bool disabled;
+    atomic_bool disabled, listening;
     atomic<shared_ptr<const Edit>> active;
     constexpr size_t maxKeys = 256;
     // Number agent calls, not render frames or clip lookups. A blend can
@@ -64,7 +66,9 @@ namespace {
 
     bool delta(RE::Actor* actor, float dt, float* xyz, float* turn, bool* flag)
     {
-        const bool eligible = !disabled && actor && *reinterpret_cast<uintptr_t*>(actor) == actorTable;
+        desktop::CaptureGate gate;
+        if (!gate || !listening || disabled) return step(actor,dt,xyz,turn,flag);
+        const bool eligible = actor && *reinterpret_cast<uintptr_t*>(actor) == actorTable;
         Scope scope{actor, dt, eligible ? active.load() : nullptr, eligible ? nextStep(actor->GetFormID()) : 0};
         const auto outer = exchange(current, eligible ? &scope : nullptr);
         const bool ok = step(actor, dt, xyz, turn, flag);
@@ -154,7 +158,7 @@ namespace {
 
     bool load()
     {
-        ifstream input("hle-animation.bin", ios::binary);
+        ifstream input(desktop::file("hle-animation.bin"), ios::binary);
         auto read = [&](auto& v) { return bool(input.read(reinterpret_cast<char*>(&v), sizeof(v))); };
         uint32_t n;
         if (!read(editor.project) || !*editor.project || editor.project[31] || !read(n) || !n || n > 8192 ||
@@ -185,10 +189,18 @@ namespace {
     }
 }
 
-bool install(Capture& data, uint32_t& uiDraws)
+bool open(Capture& data, uint32_t trial)
 {
-    if (!load() || data.path[255] || data.count || data.status > 1) return false;
+    if (!load() || data.path[255] || data.count || data.status > 1 ||
+        (trial!=UINT32_MAX && editor.trial!=trial)) return false;
     editor.capture = &data;
+    listening = true;
+    return true;
+}
+
+bool install(Capture& data, uint32_t& uiDraws, bool dormant)
+{
+    if (!dormant && !open(data,UINT32_MAX)) return false;
     draws = &uiDraws;
     actorTable = REL::ID(207886).address();
     const auto caller = REL::ID(42246).address()+0xff;
@@ -202,10 +214,26 @@ bool install(Capture& data, uint32_t& uiDraws)
     if (trampoline.free_size() < 32) return false;
     trampoline.write_call<5>(query, resolve);
     trampoline.write_call<5>(caller, delta);
-    return sets::install(uiDraws);
+    return sets::install(uiDraws,dormant);
 }
 
 void disable() { disabled = true; sets::disable(); reload::disable(); graphtrace::disable(); }
+
+void clearCapture()
+{
+    listening=false;
+    disabled=false;
+    active.store(nullptr);
+    editor.capture=nullptr;
+    editor.clips.clear();
+    editor.trial=0;
+    editor.watch=UINT32_MAX;
+    *editor.project=0;
+    for (auto& c:counters) { c.form=0; c.sequence=0; }
+    clearDraft();
+    sets::clearCapture();
+    reload::clearCapture();
+}
 
 void publish(Edit edit)
 {

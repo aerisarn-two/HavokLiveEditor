@@ -38,13 +38,23 @@ jobs:
           arch: x64
       - name: Bootstrap vcpkg
         run: .\deps\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '9.0.x'
+      - name: Compile the in-process editor
+        run: |
+          dotnet publish editor/Editor.csproj -c Release -r win-x64 -o aot
+          if (!(Test-Path aot/Editor.lib) -or !(Test-Path aot/sdk/bootstrapperdll.obj)) {
+            throw 'Missing NativeAOT link inputs'
+          }
       - name: Configure x64 Release
         run: |
           $lib = "$pwd/deps/CommonLibSSE-NG"
           cmake -S native -B build -G Ninja `
             -DCMAKE_BUILD_TYPE=Release `
             "-DCMAKE_TOOLCHAIN_FILE=$pwd/deps/vcpkg/scripts/buildsystems/vcpkg.cmake" `
-            -DVCPKG_TARGET_TRIPLET=x64-windows-static-md `
+            -DVCPKG_TARGET_TRIPLET=x64-windows-static `
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded "-DHLE_EDITOR=$pwd/aot" `
             "-DVCPKG_MANIFEST_DIR=$lib" -DVCPKG_MANIFEST_NO_DEFAULT_FEATURES=ON `
             "-DHLE_COMMONLIB_SOURCE=$lib" -DCOMMONLIB_PREBUILT=OFF
       - run: cmake --build build --target HavokLiveEditor --parallel 3
@@ -55,6 +65,10 @@ jobs:
           foreach ($symbol in 'SKSEPlugin_Load', 'SKSEPlugin_Version') {
             if ($exports -notmatch "\b$symbol\b") { throw "Missing $symbol" }
           }
+          $files = @(Get-ChildItem dist/SKSE -File -Recurse)
+          if ($files.Count -ne 1 -or $files[0].Length -lt 2MB) { throw 'Expected a single linked plugin' }
+          $imports = dumpbin /dependents $files[0].FullName | Out-String
+          if ($imports -match 'python|coreclr|hostfxr|mscoree|mopper') { throw $imports }
       - uses: actions/upload-artifact@v7
         with:
           name: HavokLiveEditor-win64
@@ -67,15 +81,15 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-node@v6
         with:
-          python-version: '3.12'
+          node-version: '24'
       - name: Install PDF dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libpango-1.0-0 libpangoft2-1.0-0 fonts-dejavu-core poppler-utils
-          python -m pip install -r docs/requirements.txt
-      - run: python docs/build_manual.py
+          sudo apt-get install -y fonts-dejavu-core poppler-utils
+          npm ci --prefix docs --ignore-scripts
+      - run: node docs/build_manual.mjs
       - run: pdfinfo dist/HavokLiveEditor-Manual-EN.pdf
       - uses: actions/upload-artifact@v7
         with:
@@ -105,7 +119,7 @@ jobs:
             --title "Havok Live Editor $TAG" \
             --notes "For Skyrim SE 1.7.104.0 (Steam x64), SKSE 2.3.1 and Address Library v13.
 
-          Install **HavokLiveEditor-win64.zip** with your mod manager or extract it into **Data**. Press **F10** in game to inspect actors and **F8** to preview movement limits.
+          Install **HavokLiveEditor-win64.zip** with your mod manager or extract it into **Data**. Press **F10** to select a creature, then **Enter** for movement limits or **F6** for cache editing, live HKX replacement and restore.
 
           [Illustrated installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/README.md) · English PDF below." \
             HavokLiveEditor-win64.zip HavokLiveEditor-Manual-EN/HavokLiveEditor-Manual-EN.pdf

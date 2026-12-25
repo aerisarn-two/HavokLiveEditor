@@ -1,0 +1,28 @@
+#pragma once
+#include <cstdint>
+#include <filesystem>
+
+namespace desktop {
+    enum Mode : std::uint32_t { none, speed, animationData, setsData, hkx, restore };
+    struct Control {
+        std::uint32_t state, mode;
+        char project[32], clip[128], message[512];
+        std::uint32_t frames, filled;
+    };
+    static_assert(sizeof(Control)==688);
+    Control* state();
+    void* session(std::uint32_t size);
+    void releaseSession();
+    bool bundled();
+    void hooks(bool available);
+    bool picker(bool start, bool stop);
+    void choose(std::uint32_t actor,const char* project);
+    void browse();
+    std::uint32_t selected();
+    void draw();
+    bool editing();
+    const char* project();
+    std::filesystem::path file(const char* name);
+    bool activate(Mode mode);
+    void inspect(std::uint32_t form);
+}

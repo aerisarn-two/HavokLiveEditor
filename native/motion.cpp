@@ -13,6 +13,7 @@
 #include "sets.h"
 #include "contact.h"
 
+#include "capture_gate.h"
 namespace motion {
 namespace {
     using namespace std;
@@ -228,7 +229,8 @@ namespace {
 
     void graphUpdate(Graph* graph, const RE::hkbContext* context, float timestep)
     {
-        if (inactive() || !context || !context->character ||
+        desktop::CaptureGate gate;
+        if (!gate || inactive() || !context || !context->character ||
             context->character->behaviorGraph.get() != graph) {
             update(graph, context, timestep);
             return;
@@ -301,7 +303,8 @@ namespace {
                          const Output** children, Output* output, float offset)
     {
         generate(node, context, children, output, offset);
-        if (inactive() || offset != 0 || !context || !context->character ||
+        desktop::CaptureGate gate;
+        if (!gate || inactive() || offset != 0 || !context || !context->character ||
             !output || !output->tracks || !hasTable(node, blenderTable)) return;
         const auto graph = context->character->behaviorGraph.get();
         const auto link = graph ? linkFor(graph) : nullptr;
@@ -377,6 +380,23 @@ void attach(const RE::hkbBehaviorGraph* graph, uint32_t slot, bool player)
 }
 
 void disable() { disabled.store(true); contact::disable(); animation::disable(); }
+
+void clearHistory()
+{
+    for (auto& link : links) link.pending=UINT32_MAX;
+    contact::clearCapture();
+}
+
+void clearCapture()
+{
+    clearHistory();
+    for (auto& link : links) {
+        link.key=0;
+        link.step=0;
+    }
+    fill_n(clones,size(clones),0);
+    animation::clearCapture();
+}
 
 bool install(Capture* output, Unqueried unqueried, void (*spawn)(), bool inspect, bool surveyGaits, bool manualStart)
 {

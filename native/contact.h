@@ -47,6 +47,7 @@ namespace contact {
 
     bool install(Capture& data, std::uint32_t& phase, std::uint32_t& camera, std::uint32_t& completed);
     void disable();
+    void clearCapture();
     void control(float forward, bool stop);
     std::uint32_t lastPose();
     std::uint32_t previousPose(std::uint32_t slot);

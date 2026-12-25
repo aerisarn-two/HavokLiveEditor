@@ -205,6 +205,8 @@ namespace {
     }
 }
 
+void clearDraft() { draft={}; eventMode=0; }
+
 bool draw(const inspector::ActorRow& row, float scale, unsigned tick)
 {
     auto& m = *editor.capture;

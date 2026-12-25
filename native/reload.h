@@ -27,14 +27,17 @@ namespace reload {
         char result[160];
     };
     static_assert(sizeof(Sample)==64 && sizeof(Capture)==32+capacity+8192*64+20+128*104+160+176);
-    bool install(Capture& data, uint32_t& draws);
+    bool install(Capture& data, uint32_t& draws, bool dormant=false);
+    bool open(Capture& data);
     void select(uint32_t form);
     void receive();
     void disable();
+    void clearCapture();
+    void clearHistory();
     bool finished();
     uint32_t frameBoundary();
     void presented(uint32_t boundary);
     bool screenshot(bool baseline = false);
-    void draw(uint32_t form, bool eligible);
+    void draw(uint32_t form, bool eligible, bool toggle, bool replay);
     void automate(uint32_t peer);
 }

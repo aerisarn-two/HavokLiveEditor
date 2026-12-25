@@ -21,7 +21,24 @@ target_include_directories(hle_imgui PUBLIC ${imgui_SOURCE_DIR})
 target_compile_features(hle_imgui PRIVATE cxx_std_23)
 target_link_libraries(hle_imgui PRIVATE d3d11 d3dcompiler)
 add_library(HavokLiveEditor SHARED plugin.cpp motion.cpp contact.cpp inspector.cpp actors.cpp movement.cpp projects.cpp
-    animation.cpp animation_ui.cpp trajectory.cpp sets.cpp sets_ui.cpp reload.cpp graph.cpp)
+    animation.cpp animation_ui.cpp trajectory.cpp sets.cpp sets_ui.cpp reload.cpp graph.cpp desktop.cpp)
+set(HLE_EDITOR "" CACHE PATH "NativeAOT static editor publish directory")
+if(HLE_EDITOR)
+    target_compile_definitions(HavokLiveEditor PRIVATE HLE_IN_PROCESS)
+    add_library(hle_editor_runtime INTERFACE)
+    target_link_directories(hle_editor_runtime INTERFACE "${HLE_EDITOR}/sdk")
+    target_link_libraries(hle_editor_runtime INTERFACE "${HLE_EDITOR}/Editor.lib"
+        "${HLE_EDITOR}/sdk/bootstrapperdll.obj" Runtime.WorkstationGC Runtime.VxsortDisabled
+        eventpipe-disabled standalonegc-disabled zlibstatic System.Globalization.Native.Aot
+        System.IO.Compression.Native.Aot advapi32 bcrypt crypt32 iphlpapi mswsock ncrypt
+        normaliz ntdll ole32 oleaut32 secur32 user32 version ws2_32)
+    target_link_options(hle_editor_runtime INTERFACE /NODEFAULTLIB:libucrt.lib /DEFAULTLIB:ucrt.lib /IGNORE:4104)
+    target_link_libraries(HavokLiveEditor PRIVATE hle_editor_runtime)
+    add_executable(hle_check EXCLUDE_FROM_ALL ../editor/check.cpp)
+    target_compile_features(hle_check PRIVATE cxx_std_23)
+    target_link_libraries(hle_check PRIVATE hle_editor_runtime)
+    install(DIRECTORY "${HLE_EDITOR}/licenses/" DESTINATION licenses/Editor COMPONENT plugin)
+endif()
 target_compile_features(HavokLiveEditor PRIVATE cxx_std_23)
 target_compile_options(HavokLiveEditor PRIVATE /utf-8 /bigobj)
 target_link_options(HavokLiveEditor PRIVATE /INCREMENTAL:NO)

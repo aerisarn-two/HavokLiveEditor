@@ -16,13 +16,15 @@
 #include "sets.h"
 #include "reload.h"
 #include "graph.h"
+#include "desktop.h"
+#include "capture_gate.h"
 
 bool measureProjects();
 
 SKSE_PLUGIN_VERSION = [] {
     SKSE::PluginVersionData data;
     data.PluginName("HavokLiveEditor");
-    data.PluginVersion({0, 1, 0, 0});
+    data.PluginVersion({0, 2, 0, 0});
     data.CompatibleVersions({SKSE::RUNTIME_SSE_1_7_104});
     return data;
 }();
@@ -99,7 +101,12 @@ struct Session {
 };
 static_assert(offsetof(Session,debug)==34819760+sizeof(reload::Capture));
 static_assert(offsetof(Session,reload)==34819760);
+static_assert(sizeof(Session)==113509444);
 static_assert(offsetof(Session,sets)==34818536);
+static_assert(offsetof(Session,contact)+offsetof(contact::Capture,done)==2654556);
+static_assert(offsetof(Session,save)==17176964 && offsetof(Session,animation)==18040904);
+static_assert(offsetof(Session,reload)+offsetof(reload::Capture,payload)==68898512);
+static_assert(offsetof(Session,reload)+offsetof(reload::Capture,status)==68912004);
 static_assert(sizeof(Edit) == 316 && offsetof(Session, samples) == 336 && sizeof(Sample) == 68);
 static_assert(atomic_ref<uint32_t>::is_always_lock_free);
 Session* session;
@@ -109,13 +116,14 @@ atomic_bool ready;
 
 void stopCapture()
 {
-    expired.store(true);
-    movement::disable();
-    motion::disable();
     if (standalone) {
+        desktop::CaptureGate::close();
         atomic_ref(session->contact.done).store(1);
-        movement::publish({});
+    } else {
+        movement::disable();
+        motion::disable();
     }
+    expired.store(true);
 }
 struct Revision {
     float x;
@@ -127,12 +135,24 @@ static_assert(atomic<Revision>::is_always_lock_free);
 Session* openSession()
 {
     namespace win = REX::W32;
+#ifdef HLE_IN_PROCESS
+    standalone = true;
+#else
     auto file = win::CreateFileW(L"hle-session.bin", win::GENERIC_READ | win::GENERIC_WRITE,
         win::FILE_SHARE_READ | win::FILE_SHARE_WRITE, nullptr, win::OPEN_EXISTING, 0, nullptr);
     standalone = file == win::INVALID_HANDLE_VALUE;
     if (standalone) {
         constexpr uint32_t fileNotFound = 2;
         if (win::GetLastError() != fileNotFound) return nullptr;
+#endif
+        auto view = static_cast<Session*>(desktop::session(sizeof(Session)));
+        if (view) {
+            view->magic = 0x4A454C48;
+            view->contact.mode = 4;
+            view->contact.key = 2436; // Event receipts only. No camera or input requests.
+        }
+        return view;
+#ifndef HLE_IN_PROCESS
     } else {
         win::LARGE_INTEGER length{};
         if (!win::GetFileSizeEx(file, &length) || length.value != sizeof(Session)) {
@@ -140,16 +160,11 @@ Session* openSession()
             return nullptr;
         }
     }
-    // INVALID_HANDLE_VALUE creates a zero-filled, pagefile-backed session.
     auto mapping = win::CreateFileMappingW(file, nullptr, win::PAGE_READWRITE, 0, sizeof(Session), nullptr);
-    if (!standalone) win::CloseHandle(file);
+    win::CloseHandle(file);
     if (!mapping) return nullptr;
     auto view = static_cast<Session*>(win::MapViewOfFile(mapping, win::FILE_MAP_WRITE, 0, 0, sizeof(Session)));
     win::CloseHandle(mapping);
-    if (view && standalone) {
-        view->magic = 0x4A454C48;
-        view->contact.mode = 4;
-    }
     if (view && (view->magic != 0x4A454C48 || view->phase || view->reserved || view->status ||
                  view->motion.request || view->motion.completed || view->contact.mode > 7 ||
                  view->contact.done || view->contact.events || view->contact.draws)) {
@@ -157,6 +172,7 @@ Session* openSession()
         return nullptr;
     }
     return view;
+#endif
 }
 
 uintptr_t address(uint64_t id) { return REL::ID(id).address(); }
@@ -326,6 +342,7 @@ uint32_t record(const RE::BShkbAnimationGraph* wrapper, uint32_t gate, int32_t s
     const char* project = wrapper->projectName.c_str();
     const auto length = strnlen(project, sizeof(Sample::project));
     if (!length || length == sizeof(Sample::project)) return UINT32_MAX;
+    if (const auto focus=desktop::project(); focus && strcmp(project,focus)) return UINT32_MAX;
     const auto slot = atomic_ref(session->reserved).fetch_add(1, memory_order_relaxed);
     if (slot >= size(session->samples)) {
         atomic_ref(session->dropped).fetch_add(1, memory_order_relaxed);
@@ -366,6 +383,8 @@ uint32_t unqueried(const RE::hkbBehaviorGraph* graph)
 float query(void* db, const RE::hkbContext* context, int32_t state, float direction, float goal)
 {
     float baseline = original(db, context, state, direction, goal);
+    desktop::CaptureGate gate;
+    if (!gate) return baseline;
     if (standalone && !atomic_ref(session->motion.completed).load()) return baseline;
     if (reinterpret_cast<uintptr_t>(db) != manager || !context || !context->character ||
         expired.load() || !isfinite(direction) || !isfinite(goal) || !isfinite(baseline)) return baseline;
@@ -390,7 +409,7 @@ float query(void* db, const RE::hkbContext* context, int32_t state, float direct
     const auto project = sample.project;
     const bool playerTrial = table == playerTable && sample.form == 0x14 && strcmp(project, "DefaultMale") == 0;
     const auto mode = session->contact.mode;
-    if (!standalone && sample.gate && (mode == 4 || mode == 7 || (mode == 2 && !playerTrial))) {
+    if ((!standalone || desktop::editing()) && sample.gate && (mode == 4 || mode == 7 || (mode == 2 && !playerTrial))) {
         sample.effective = inspector::preview(motion::token(graph), sample.form, project, state,
                                               direction, goal, baseline, session->applied[slot], session->revisions[slot]);
     }
@@ -410,7 +429,8 @@ void onMessage(SKSE::MessagingInterface::Message* message)
 {
     using Messages = SKSE::MessagingInterface;
     if (message->type == Messages::kPreLoadGame || message->type == Messages::kNewGame) {
-        if (!standalone || atomic_ref(session->motion.completed).load()) stopCapture();
+        if (!standalone || atomic_ref(session->motion.completed).load() ||
+            (desktop::state() && atomic_ref(desktop::state()->state).load())) stopCapture();
         return;
     }
     if (message->type != Messages::kDataLoaded || original) return;
@@ -439,7 +459,7 @@ void onMessage(SKSE::MessagingInterface::Message* message)
     const bool browser = survey || session->contact.mode == 2 || session->contact.mode == 3;
     if (survey) inspector::bind(session->save);
     if (paced()) contact::bind(session->supports);
-    if (animating()) {
+    if (animating() || desktop::bundled()) {
         animation::editor.events = &session->contact;
         sets::save = &session->sets;
     }
@@ -472,6 +492,12 @@ void onMessage(SKSE::MessagingInterface::Message* message)
         session->status = 4;
         return;
     }
+    // Install validated call sites once, before gameplay. Editor hooks pass through
+    // until the user has selected a project and its immutable manifests are ready.
+    if (desktop::bundled())
+        desktop::hooks(animation::install(session->animation,session->contact.draws,true) &&
+            reload::install(session->reload,session->contact.draws,true) &&
+            contact::install(session->contact,session->phase,session->motion.request,session->motion.completed));
     original = reinterpret_cast<Query>(expected);
     const auto replacement = reinterpret_cast<uintptr_t>(&query);
     session->status = REL::safe_write(slot, &replacement, sizeof(replacement), &expected, sizeof(expected)) ? 1 : 3;
@@ -483,11 +509,47 @@ void onMessage(SKSE::MessagingInterface::Message* message)
 }
 }
 
+bool desktop::activate(Mode mode)
+{
+    if (expired || !ready || !standalone || atomic_ref(::session->motion.completed).load()) return false;
+    if (mode==speed) {
+        inspector::bind(::session->save);
+        return inspector::loadCurves();
+    }
+    if (!animation::open(::session->animation,mode==hkx ? reload::trial :
+                         mode==setsData ? animation::combatTrial : 0)) return false;
+    if (mode==hkx) return reload::open(::session->reload);
+    if (mode==setsData) {
+        if (!sets::open()) return false;
+        sets::enable();
+    }
+    return true;
+}
+
+void desktop::inspect(uint32_t form)
+{
+    if (!sets::enabled() || atomic_ref(::session->contact.draws).load()%30!=5) return;
+    SKSE::GetTaskInterface()->AddTask([form,epoch=CaptureGate::generation.load()] {
+        CaptureGate gate;
+        if (!gate || epoch!=CaptureGate::generation || expired || !sets::enabled()) return;
+        auto ref = RE::TESForm::LookupByID(form);
+        if (ref && firstWord(ref)==actorTable) sets::inspect(static_cast<RE::Actor*>(ref));
+    });
+}
+
 void animation::replay(uint32_t form, const char* event, uint32_t privateRequest)
 {
-    if (!animating() || expired || !form) return;
-    SKSE::GetTaskInterface()->AddTask([form, name = std::string(event), privateRequest] {
-        if (expired || atomic_ref(session->contact.done).load()) return;
+    if ((!animating() && !desktop::editing()) || expired || !form) return;
+    SKSE::GetTaskInterface()->AddTask([form, name = std::string(event), privateRequest,epoch=desktop::CaptureGate::generation.load()] {
+        desktop::CaptureGate gate;
+        if (!gate || epoch!=desktop::CaptureGate::generation || expired || atomic_ref(session->contact.done).load()) return;
+        if (desktop::editing()) {
+            auto ref = RE::TESForm::LookupByID(form);
+            if (ref && firstWord(ref)==actorTable && ref->GetFormID()==form &&
+                firstWord(reinterpret_cast<const byte*>(ref)+0x38)==address(207892))
+                static_cast<RE::Actor*>(ref)->NotifyAnimationGraph(RE::BSFixedString(name.c_str()));
+            return;
+        }
         for (unsigned i = 0; i < 2; ++i) {
             if (session->roster[i].form != form) continue;
             auto ref = course[i].get();
@@ -504,6 +566,45 @@ void animation::replay(uint32_t form, const char* event, uint32_t privateRequest
 
 namespace inspector {
 namespace {
+    // Resolve display names on Skyrim's main thread. The renderer only retains
+    // the copied name and form ID, never a borrowed TESForm pointer.
+    struct Names { contact::ActorName rows[128]{}; };
+    atomic<shared_ptr<const Names>> displayNames;
+    atomic_bool resolving;
+    void nameActors(Snapshot& data)
+    {
+        auto known=displayNames.load();
+        bool missing=false;
+        for (unsigned i=0;i<data.count;++i) {
+            auto& row=data.actors[i];
+            if (*row.name) continue;
+            if (known) for (const auto& entry:known->rows) {
+                if (entry.form!=row.form) continue;
+                strcpy_s(row.name,entry.name);
+                break;
+            }
+            if (!*row.name) missing=true;
+        }
+        if (!missing || resolving.exchange(true)) return;
+        auto names=make_shared<Names>();
+        for (unsigned i=0;i<data.count;++i) names->rows[i].form=data.actors[i].form;
+        SKSE::GetTaskInterface()->AddTask([names,epoch=desktop::CaptureGate::generation.load()] {
+            desktop::CaptureGate gate;
+            if (!gate || epoch!=desktop::CaptureGate::generation) {
+                resolving=false;
+                return;
+            }
+            for (auto& entry:names->rows) {
+                if (!entry.form) break;
+                auto ref=RE::TESForm::LookupByID(entry.form);
+                const char* name=ref && firstWord(ref)==actorTable ? static_cast<RE::Actor*>(ref)->GetName() : nullptr;
+                strncpy_s(entry.name,name && *name ? name : "Unknown",_TRUNCATE);
+            }
+            displayNames.store(names);
+            resolving=false;
+        });
+    }
+
     bool survey(Snapshot& data)
     {
         if (atomic_ref(session->motion.completed).load() != 1) return false;
@@ -548,7 +649,7 @@ namespace {
                 row.binding = clip.binding;
                 strcpy_s(row.project, sample.project);
                 if (sample.form == 0x14) strcpy_s(row.name, "Player");
-                for (const auto& actor : session->roster) {
+                if (!standalone) for (const auto& actor : session->roster) {
                     if (actor.form == sample.form) strncpy_s(row.name, actor.name, sizeof(actor.name)-1);
                 }
             } else {
@@ -583,6 +684,7 @@ namespace {
             }
         }
         data.updates = count;
+        if (standalone) nameActors(data);
         sort(data.actors, data.actors + data.count, [](const auto& a, const auto& b) {
             return a.form != b.form ? a.form < b.form : a.graph < b.graph;
         });
@@ -637,15 +739,32 @@ namespace {
 }
 
 bool isStandalone() { return standalone; }
+bool captureAvailable() { return ready && !expired; }
+bool closing() { return expired; }
+
+void recycle()
+{
+    // Called on Present with admission closed, callbacks drained and the
+    // file thread finished. All installed hook pointers remain stable.
+    clearActors();
+    displayNames.store(nullptr);
+    movement::clearCapture();
+    motion::clearCapture();
+    memset(session,0,offsetof(Session,debug));
+    session->magic=0x4A454C48;
+    session->status=1;
+    session->contact.mode=4;
+    session->contact.key=2436;
+    expired=false;
+}
 
 bool captureActive(bool start, bool stop)
 {
     if (!ready || expired) return false;
     auto completed = atomic_ref(session->motion.completed);
     if (start) completed.store(1);
-    if (!completed.load()) return false;
     if (stop) stopCapture();
-    return !expired;
+    return !expired && completed.load()!=0;
 }
 
 bool snapshot(Snapshot& data)
@@ -712,6 +831,37 @@ void submit(const Controls& controls)
 void drawn()
 {
     const auto draw = atomic_ref(session->contact.draws).fetch_add(1);
+    if (standalone) {
+        if (animation::editor.trial==reload::trial) reload::receive();
+        // Keep the draft, graph tokens, file exchange and published previews.
+        // Only recent measurements refer to these slots. Never wait for jobs.
+        auto& s=*session;
+        auto full=[](uint32_t& n,const auto& slots) {
+            return atomic_ref(n).load()>=size(slots)*3/4;
+        };
+        if ((full(s.reserved,s.samples) || full(s.contact.events,s.contact.tags) ||
+             full(s.limits.count,s.limits.reads) || full(s.animation.count,s.animation.samples) ||
+             full(s.reload.count,s.reload.samples)) && desktop::CaptureGate::tryRotate()) {
+            motion::clearHistory();
+            reload::clearHistory();
+            auto clear=[](auto& data, uint32_t count) {
+                memset(data,0,min<size_t>(count,size(data))*sizeof(data[0]));
+            };
+            clear(s.samples,s.reserved);
+            clear(s.motion.frames,s.reserved);
+            clear(s.applied,s.reserved);
+            clear(s.revisions,s.reserved);
+            if (animation::editor.capture) clear(s.animation.live,s.reserved);
+            clear(s.contact.tags,s.contact.events);
+            clear(s.limits.reads,s.limits.count);
+            clear(s.animation.samples,s.animation.count);
+            clear(s.reload.samples,s.reload.count);
+            s.reserved=s.contact.events=s.limits.count=s.animation.count=0;
+            s.reload.count=s.reload.presented=0;
+            desktop::CaptureGate::endRotation();
+        }
+        return;
+    }
     if (animation::editor.trial==graphtrace::trial) {
         const bool courseTest=session->debug.smoke==graphtrace::courseGraph;
         if (!courseTest && draw==12) SKSE::GetTaskInterface()->AddTask(stageIdlePair);
@@ -827,9 +977,10 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* skse)
     if (skse->RuntimeVersion() != SKSE::RUNTIME_SSE_1_7_104) return false;
     session = openSession();
     if (!session) return false;
-    SKSE::Init(skse, {.log = false, .trampoline = animating(), .trampolineSize = 192});
+    SKSE::Init(skse, {.log = false, .trampoline = animating() || desktop::bundled(), .trampolineSize = 192});
     const auto messages = SKSE::GetMessagingInterface();
     if (messages && messages->RegisterListener(onMessage)) return true;
-    REX::W32::UnmapViewOfFile(session);
+    if (standalone) desktop::releaseSession();
+    else REX::W32::UnmapViewOfFile(session);
     return false;
 }

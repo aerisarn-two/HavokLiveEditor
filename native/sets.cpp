@@ -6,6 +6,8 @@
 #include <mutex>
 #include "animation.h"
 #include "sets.h"
+#include "desktop.h"
+#include "capture_gate.h"
 
 namespace sets {
 Save* save;
@@ -154,7 +156,8 @@ namespace {
     Ptr queued(Ptr stem, Ptr event, Ptr map, Ptr vars, Ptr graph, uint32_t* count)
     {
         const auto result = queue(stem,event,map,vars,graph,count);
-        if (active && stem && get<Ptr>(stem)==project.name) {
+        desktop::CaptureGate gate;
+        if (gate && active && stem && get<Ptr>(stem)==project.name) {
             Request r{0,now(),index(result)};
             copyName(r.event,event);
             supplied(r,vars);
@@ -171,6 +174,8 @@ namespace {
     }
     uint32_t graphSet(Ptr sets, Ptr event, uint32_t start, Inputs* inputs)
     {
+        desktop::CaptureGate gate;
+        if (!gate) return selectSet(sets,event,start,inputs);
         auto g = inputs ? inputs->graph : nullptr;
         if (!active || sets!=project.sets || !g || get<Ptr>(reinterpret_cast<Ptr>(g))!=graphTable ||
             !g->holder || get<Ptr>(reinterpret_cast<Ptr>(g->holder))!=actorTable)
@@ -265,7 +270,8 @@ namespace {
     }
     template<bool build> void observe(Ptr ctx)
     {
-        if (!active) return refresh(ctx);
+        desktop::CaptureGate gate;
+        if (!gate || !active) return refresh(ctx);
         Sampling reads;
         reads.context = const_cast<byte*>(ctx);
         reads.edit = requested.load();
@@ -322,13 +328,21 @@ namespace {
     }
 }
 
-bool install(uint32_t& counter)
+bool open()
 {
-    ifstream in("hle-sets.bin",ios::binary);
-    if (!in) return !save->status;
+    ifstream in(desktop::file("hle-sets.bin"),ios::binary);
     if (save->status>1 || save->revision || save->path[255] || save->smoke>1 ||
         (save->status && (!*save->path || animation::editor.trial!=animation::combatTrial))) return false;
-    if (!load(in)) return false;
+    return load(in);
+}
+void enable() { active=true; }
+
+bool install(uint32_t& counter, bool dormant)
+{
+    if (!dormant) {
+        if (!ifstream("hle-sets.bin",ios::binary)) return !save->status;
+        if (!open()) return false;
+    }
     draws = &counter;
     actorTable = reinterpret_cast<Ptr>(REL::ID(207886).address());
     graphTable = reinterpret_cast<Ptr>(REL::ID(232870).address());
@@ -363,12 +377,27 @@ bool install(uint32_t& counter)
         if (get<uint8_t>(code)!=0xe8 || p.at+5+get<int32_t>(code,1)!=p.target) return false;
     }
     for (auto p : probes) trampoline.write_call<5>(p.at,p.replacement);
-    active = true;
+    active = !dormant;
     return true;
 }
 
 bool enabled() { return active.load(); }
 void disable() { active = false; }
+void clearCapture()
+{
+    active=false;
+    requested.store(nullptr);
+    clearDraft();
+    project={};
+    base=nullptr;
+    pending={};
+    const auto count=view.fallback;
+    const auto first=view.firstFallback;
+    view={};
+    view.fallback=count;
+    view.firstFallback=first;
+    fill_n(bindings,size(bindings),Resource{});
+}
 
 void publish(const Edit& edit)
 {
@@ -382,7 +411,7 @@ void publishFrame(const RE::BShkbAnimationGraph& graph, uint32_t slot)
 {
     if (slot>=size(bindings)) return;
     auto& live = animation::editor.capture->live[slot];
-    if (!draws) { // AnimationData without a set manifest.
+    if (!draws || (inspector::isStandalone() && !active)) { // AnimationData without a set manifest.
         atomic_ref(live.ready).store(1);
         return;
     }
@@ -391,6 +420,7 @@ void publishFrame(const RE::BShkbAnimationGraph& graph, uint32_t slot)
     lock_guard guard(lock);
     if (!active) return;
     const auto table = get<Ptr>(reinterpret_cast<Ptr>(&graph),0x200);
+    bindings[slot]={};
     if (table) {
         const auto count = get<uint32_t>(table,0x50);
         auto entries = get<Ptr>(table,0x40);
@@ -416,8 +446,12 @@ const View& snapshot()
 {
     lock_guard guard(lock);
     auto merge = [](auto& batch, auto& history, size_t limit) {
-        if (history.size()+batch.size()>limit) view.overflow = true;
-        else history.insert(history.end(),batch.begin(),batch.end());
+        if (history.size()+batch.size()>limit) {
+            view.overflow = true;
+            if (inspector::isStandalone())
+                history.erase(history.begin(),history.begin()+(history.size()+batch.size()-limit));
+        }
+        if (history.size()+batch.size()<=limit) history.insert(history.end(),batch.begin(),batch.end());
         batch.clear();
     };
     merge(pending.requests,view.requests,1024);

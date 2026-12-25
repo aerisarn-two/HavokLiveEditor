@@ -8,6 +8,7 @@ record AnimationPatch(string Project, string Clip, int Key, string Field, int In
     static AnimationDataProject Resolve(AnimationDataFile file, string project) =>
         file.Projects.Single(p => p.Stem.Equals(project, StringComparison.OrdinalIgnoreCase));
 
+#if !IN_GAME
     public static void Inspect(AnimationDataFile file, string project)
     {
         var p = Resolve(file, project);
@@ -23,6 +24,7 @@ record AnimationPatch(string Project, string Clip, int Key, string Field, int In
         }));
     }
 
+#endif
     static float Stored(float v) => CacheText.ParseFloat(CacheText.Float(v));
 
     static void CheckTimes(IEnumerable<float> times)

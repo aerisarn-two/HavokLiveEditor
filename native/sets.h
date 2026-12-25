@@ -65,9 +65,13 @@ namespace sets {
     };
     extern Save* save;
     void publish(const Edit& edit);
-    bool install(uint32_t& draws);
+    bool install(uint32_t& draws, bool dormant=false);
+    bool open();
+    void enable();
     bool enabled();
     void disable();
+    void clearCapture();
+    void clearDraft();
     void inspect(RE::Actor* actor);
     void publishFrame(const RE::BShkbAnimationGraph& graph, uint32_t slot);
     Resource resource(uint32_t slot);

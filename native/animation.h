@@ -60,8 +60,11 @@ namespace animation {
         std::atomic_uint32_t watch{UINT32_MAX};
     };
     extern Editor editor;
-    bool install(Capture& data, uint32_t& draws);
+    bool install(Capture& data, uint32_t& draws, bool dormant=false);
+    bool open(Capture& data, uint32_t trial);
     void disable();
+    void clearCapture();
+    void clearDraft();
     void publish(Edit edit);
     void replay(uint32_t form, const char* event, uint32_t privateRequest=0);
     bool draw(const inspector::ActorRow& row, float scale, unsigned tick);

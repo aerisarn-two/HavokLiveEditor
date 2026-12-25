@@ -9,6 +9,7 @@
 #include <RE/P/PlayerControls.h>
 #include "contact.h"
 
+#include "capture_gate.h"
 namespace contact {
 namespace {
     using namespace std;
@@ -91,7 +92,8 @@ namespace {
 
     RE::BSEventNotifyControl event(void* sink, const RE::BSAnimationGraphEvent* e, void* source)
     {
-        if (disabled || !e || !e->holder ||
+        desktop::CaptureGate gate;
+        if (!gate || disabled || !e || !e->holder ||
             reinterpret_cast<uintptr_t>(sink) != reinterpret_cast<uintptr_t>(e->holder) + 0x30)
             return receive(sink, e, source);
         auto slot = latest.load();
@@ -223,7 +225,7 @@ void observeActor(const RE::BShkbAnimationGraph& wrapper, uint32_t slot, uint32_
     track.step = step;
     track.form = form;
     track.latest = slot;
-    if (wrapper.holder == *player && slot >= 7400) finish(1);
+    if (capture->key!=2436 && wrapper.holder == *player && slot >= 7400) finish(1);
 }
 
 void observe(const RE::BShkbAnimationGraph& wrapper, uint32_t slot, uint32_t graph, uint32_t step,
@@ -263,6 +265,14 @@ void observe(const RE::BShkbAnimationGraph& wrapper, uint32_t slot, uint32_t gra
 }
 
 void disable() { disabled = true; }
+void clearCapture()
+{
+    for (auto& track : tracks) {
+        track.form=0;
+        track.latest=UINT32_MAX;
+        track.step=0;
+    }
+}
 uint32_t lastPose() { return published.load(); }
 uint32_t previousPose(uint32_t slot) { return previousSlot[slot]; }
 
@@ -295,7 +305,7 @@ bool install(Capture& data, uint32_t& state, uint32_t& view, uint32_t& ack)
     if (data.mode == 4 || data.mode == 7) {
         if (!REL::safe_write(REL::ID(207890).address() + 8, &onEvent, 8, &receive, 8)) return false;
     } else if (!REL::safe_write(REL::ID(208383).address() + 16, &onMovement, 8, &handle, 8)) return false;
-    atomic_ref(view).store(1);
+    if (data.mode!=4 || data.key!=2436) atomic_ref(view).store(1);
     return true;
 }
 }

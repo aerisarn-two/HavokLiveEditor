@@ -47,12 +47,17 @@ namespace inspector {
         bool preview, finish;
     };
     bool isStandalone();
+    bool captureAvailable();
+    bool closing();
+    void recycle();
+    void clearActors();
     bool captureActive(bool start, bool stop);
     bool snapshot(Snapshot& data);
     void submit(const Controls& controls);
     void drawn();
     void finishSurvey();
     bool loadActors();
+    bool loadCurves();
     void actorInput(void* window);
     bool actors(const Snapshot& data);
     bool editingLimits();

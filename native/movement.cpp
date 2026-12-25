@@ -5,6 +5,7 @@
 #include <RE/H/HighProcessData.h>
 #include <RE/T/TESDataHandler.h>
 #include "movement.h"
+#include "capture_gate.h"
 
 namespace movement {
 namespace {
@@ -27,7 +28,8 @@ namespace {
     bool getSpeeds(void* provider, Speeds* output)
     {
         const bool ok = original(provider, output);
-        if (!ok || !output || disabled || atomic_ref(*completed).load() != 1 || atomic_ref(*done).load())
+        desktop::CaptureGate gate;
+        if (!gate || !ok || !output || disabled || atomic_ref(*completed).load() != 1 || atomic_ref(*done).load())
             return ok;
         auto* actor = reinterpret_cast<RE::Actor*>(static_cast<byte*>(provider) - 0xc0);
         const auto table = *reinterpret_cast<uintptr_t*>(actor);
@@ -111,6 +113,7 @@ bool install(Capture& output, uint32_t& uiDraws, uint32_t& camera, uint32_t& fin
 }
 
 void disable() { disabled = true; }
+void clearCapture() { active.store(nullptr); disabled=false; }
 
 void publish(Edit edit)
 {

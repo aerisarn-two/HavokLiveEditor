@@ -252,6 +252,8 @@ namespace {
     }
 }
 
+void clearDraft() { choice={}; draft={}; serial=0; }
+
 void draw(const inspector::ActorRow& row, float scale, float width, float top)
 {
     const auto& v = snapshot();

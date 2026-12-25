@@ -37,4 +37,6 @@ namespace motion {
     bool retired(std::uint32_t token);
     bool matches(std::uint32_t token,const RE::hkbBehaviorGraph* graph);
     void disable();
+    void clearCapture();
+    void clearHistory();
 }

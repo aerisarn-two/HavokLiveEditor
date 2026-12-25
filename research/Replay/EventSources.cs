@@ -54,6 +54,7 @@ static class EventSources
         }
     }
 
+#if !IN_GAME
     // Generate a trusted, fixed-layout reference once. The live watcher accepts
     // only changes inside its transform array; no parsing partial files in-game.
     public static void IdleTemplate(string source, string output)
@@ -78,8 +79,13 @@ static class EventSources
         }));
     }
 
-    record Occurrence(string Path, string Kind, int Offset, float Raw, bool Relative, string Text,
+#endif
+    public record Occurrence(string Path, string Kind, int Offset, float Raw, bool Relative, string Text,
                       float? Previous = null, float? Next = null);
+    public record Hit(string name, float time, Occurrence source);
+    public record Record(string project, string clip, string animation, float Duration, float span,
+                         List<Hit> occurrences, int flags, int mode, float enforced);
+    public record Catalog(string root, Dictionary<string,string> hashes, List<Record> records);
 
     static string? EventName(string name, IList<string> names)
     {
@@ -92,10 +98,14 @@ static class EventSources
         return name;
     }
 
-    public static void Index(AnimationDataFile cache, string stem, Dictionary<string,Func<byte[]>> files)
+#if !IN_GAME
+    public static void Index(AnimationDataFile cache, string stem, Dictionary<string,Func<byte[]>> files) =>
+        Console.WriteLine(JsonSerializer.Serialize(Resolve(cache,stem,files)));
+#endif
+    public static Catalog Resolve(AnimationDataFile cache, string stem, Dictionary<string,Func<byte[]>> files)
     {
         string suffix = "/" + stem.ToLowerInvariant() + ".hkx";
-        var records = new List<object>();
+        var records = new List<Record>();
         var hashes = new Dictionary<string,string>();
         var animations = new Dictionary<string,(float Duration,List<Occurrence> Events)>();
         Pack Read(string path)
@@ -148,10 +158,10 @@ static class EventSources
                 var anim = Animation(animPath);
                 float span = (anim.Duration-c.m_cropStartAmountLocalTime-c.m_cropEndAmountLocalTime) /
                              (c.m_playbackSpeed == 0 ? 1 : Math.Abs(c.m_playbackSpeed));
-                List<object> occurrences = [];
+                List<Hit> occurrences = [];
                 foreach (var a in anim.Events)
                     if (EventName(a.Text,names) is { } name)
-                        occurrences.Add(new { name, time = Math.Min(a.Raw,span), source = a });
+                        occurrences.Add(new(name, Math.Min(a.Raw,span), a));
                 if (c.m_triggers is { } triggers && triggers.m_triggers.Count > 0)
                 {
                     var owner = graph.Objects.Single(o => ReferenceEquals(o.Value,triggers)).Key;
@@ -162,13 +172,13 @@ static class EventSources
                         var name = names[t.m_event.m_id];
                         var source = new Occurrence(path,"trigger",graph.Time(array,i,32,t.m_localTime),
                             t.m_localTime,t.m_relativeToEndOfClip,name);
-                        occurrences.Add(new { name, time = source.Relative ? span+source.Raw : source.Raw, source });
+                        occurrences.Add(new(name, source.Relative ? span+source.Raw : source.Raw, source));
                     }
                 }
-                records.Add(new { project=p.Stem, clip=c.m_name, animation=animPath, anim.Duration, span, occurrences,
-                    flags=(int)c.m_flags, mode=(int)c.m_mode, enforced=c.m_enforcedDuration });
+                records.Add(new(p.Stem,c.m_name,animPath,anim.Duration,span,occurrences,
+                    (int)c.m_flags,(int)c.m_mode,c.m_enforcedDuration));
             }
         }
-        Console.WriteLine(JsonSerializer.Serialize(new { root, hashes, records }));
+        return new(root,hashes,records);
     }
 }

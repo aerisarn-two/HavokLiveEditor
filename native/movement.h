@@ -25,6 +25,7 @@ namespace movement {
     };
     bool install(Capture& output, std::uint32_t& draws, std::uint32_t& completed, std::uint32_t& done);
     void disable();
+    void clearCapture();
     void publish(Edit edit);
     void snapshot(std::uint32_t actor, Limits& limits);
 }

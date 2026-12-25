@@ -15,6 +15,7 @@
 #include "sets.h"
 #include "reload.h"
 #include "graph.h"
+#include "desktop.h"
 
 namespace inspector {
 namespace {
@@ -188,6 +189,7 @@ namespace {
     };
     Reference references[128];
     bool opened, smoke, focused, testLimits, editLimits;
+    bool autoOpen;
     movement::Edit limitEdit{};
     unsigned direction = 4, gait = 2;
     bool limitPreview;
@@ -695,7 +697,7 @@ namespace {
         ImGui::SameLine();
         if (ImGui::SmallButton("Close")) opened = false;
         ImGui::SameLine();
-        if (isStandalone()) ImGui::TextDisabled("MOVT only");
+        if (isStandalone() && !mailbox) ImGui::TextDisabled("MOVT only");
         else if (ImGui::SmallButton(editLimits ? "Graph [Ins]" : "MOVT [Ins]") || press(VK_INSERT)) {
             reset();
             resetLimits();
@@ -717,6 +719,28 @@ namespace {
                 ImGui::Text("World - pinned %+.2f u/s", row.world-pinned->world);
         }
     }
+}
+
+void clearActors()
+{
+    resetLimits();
+    staged={};
+    previewing=dragging=false;
+    undo.clear();
+    redo.clear();
+    published.store(nullptr);
+    layer={};
+    pending={};
+    mailbox=nullptr;
+    *saveResult=0;
+    saveFailed=false;
+    cursor=pin={};
+    opened=false;
+    autoOpen=true;
+    editLimits=true;
+    curves.clear();
+    clips.clear();
+    for (auto& ref:references) ref={};
 }
 
 void bind(Save& save)
@@ -791,7 +815,13 @@ bool loadActors()
     gallery = testLimits && GetFileAttributesW(L"hle-gallery.request") != INVALID_FILE_ATTRIBUTES;
     if (gallery) trace.open("hle-gallery.log");
     if (smoke) trace.open("hle-actors.log");
-    ifstream in("hle-curves.bin", ios::binary);
+    return loadCurves();
+}
+
+bool loadCurves()
+{
+    editLimits = false;
+    ifstream in(desktop::file("hle-curves.bin"), ios::binary);
     auto read = [&](auto& value) { return bool(in.read(reinterpret_cast<char*>(&value), sizeof(value))); };
     uint32_t count;
     if (!read(count) || count > 4096) return false;
@@ -875,6 +905,15 @@ bool actors(const Snapshot& s)
         if (pin.matches(s.actors[i])) pinned = &s.actors[i];
     }
     if (!found) opened = false;
+    if (autoOpen && desktop::editing()) {
+        for (unsigned i=0;i<s.count;++i) {
+            if (s.actors[i].form!=desktop::selected()) continue;
+            index=i;
+            opened=found=true;
+            autoOpen=false;
+            break;
+        }
+    }
     if (!pinned) pin = {};
     if (press(VK_UP)) index = (index+s.count-1)%s.count;
     if (press(VK_DOWN)) index = (index+1)%s.count;
@@ -894,7 +933,7 @@ bool actors(const Snapshot& s)
         if (tick >= (gaitTest ? 680u : 1100u)) finishSurvey();
     }
     const bool debugGraph = animation::editor.trial==graphtrace::trial;
-    if (sets::enabled() || animation::editor.trial==reload::trial || debugGraph) {
+    if (!isStandalone() && (sets::enabled() || animation::editor.trial==reload::trial || debugGraph)) {
         static bool selected;
         if ((!selected || (debugGraph && graphtrace::followSwap())) && s.tuningGraph) {
             for (unsigned i=0; i<s.count; ++i) if (s.actors[i].graph==s.tuningGraph) {
@@ -907,7 +946,7 @@ bool actors(const Snapshot& s)
             finishSurvey();
             return false;
         }
-    } else if (animation::editor.trial) {
+    } else if (!isStandalone() && animation::editor.trial) {
         for (unsigned i = 0; i < s.count; ++i)
             if (s.actors[i].graph == s.tuningGraph) { index = i; opened = true; break; }
         if (tick >= 1000) finishSurvey();
@@ -998,7 +1037,17 @@ bool actors(const Snapshot& s)
         }
         ImGui::EndTable();
     }
-    if (isStandalone()) ImGui::TextDisabled("World: XY u/s    %u / 8192    One capture per launch", s.updates);
+    if (isStandalone()) {
+        ImGui::TextDisabled("World: XY u/s    End  Close editor");
+        if (desktop::bundled()) {
+            if (ImGui::Button("Creature tools [F6]") || press(VK_F6))
+                desktop::choose(cursor.form,cursor.project);
+            if (desktop::editing()) {
+                ImGui::SameLine();
+                if (ImGui::Button("All actors [F10]")) desktop::browse();
+            }
+        }
+    }
     else ImGui::TextDisabled("World: XY u/s over ~0.5 s    %u updates", s.updates);
     if (opened) ImGui::TextDisabled("P  Pin comparison    Backspace  Close");
     const float chartTop = ImGui::GetWindowPos().y + ImGui::GetCursorPosY() + 16;
@@ -1012,6 +1061,7 @@ bool actors(const Snapshot& s)
     if (animation::editor.capture && !animationPanel && !debugGraph) {
         animation::publish({});
         animation::editor.watch = UINT32_MAX;
+        if (isStandalone() && animation::editor.trial==reload::trial) reload::select(0);
     }
     if (split) {
         ImGui::SetNextWindowPos({left+24, 12});
@@ -1021,8 +1071,9 @@ bool actors(const Snapshot& s)
             if (animationPanel) graphtrace::draw(cursor.form,s.actors[index].slot);
             else ImGui::TextDisabled("Select a %s actor.",animation::editor.project);
         } else if (animation::editor.trial==reload::trial) {
-            reload::draw(cursor.form,animationPanel);
+            reload::draw(cursor.form,animationPanel,isStandalone() && press(VK_F8),isStandalone() && press(VK_F7));
         } else if (sets::enabled()) {
+            if (isStandalone() && animationPanel) desktop::inspect(cursor.form);
             if (animationPanel) sets::draw(s.actors[index],scale,left,chartTop);
             else ImGui::TextDisabled("Select a %s actor to inspect its sets.",animation::editor.project);
         } else if (animationPanel) {

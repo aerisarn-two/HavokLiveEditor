@@ -1,0 +1,149 @@
+// NativeAOT acceptance test. Copy the archive into a new disposable profile
+// before making any save request; never point the editor at the input folder.
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <atomic>
+#include <thread>
+#include <vector>
+#include <stdexcept>
+
+extern "C" void HleRun(void*,const wchar_t*,const wchar_t*);
+namespace fs=std::filesystem;
+using namespace std;
+constexpr size_t control=113509444, done=2654556, animation=18040904, command=68912004, reload=34819760;
+
+int wmain(int argc,wchar_t** argv)
+{
+    if (argc!=2) return 2;
+    auto root=fs::temp_directory_path()/("HLE-test-"+to_string(GetCurrentProcessId())+"-"+to_string(GetTickCount64()));
+    if (!fs::create_directory(root)) return 3;
+    auto data=root/"Data";
+    fs::create_directory(data);
+    fs::copy_file(argv[1],data/"Skyrim - Animations.bsa");
+    int step=0;
+    for (int mode : {1,5,2,5,2,5,3,5,4}) {
+        auto folder=root/to_string(++step);
+        fs::create_directory(folder);
+        vector<uint32_t> words((control+688)/4);
+        auto p=reinterpret_cast<char*>(words.data());
+        auto word=[&](size_t offset){ return atomic_ref(words.at(offset/4)); };
+        auto wait=[&](size_t offset,int wanted) {
+            for (int n=0;n<1500;n++) {
+                if (word(offset)==wanted) return;
+                if (word(control)==4 || word(offset)==4) break;
+                Sleep(20);
+            }
+            cerr<<mode<<" failed @"<<offset<<" "<<(p+control+168)<<" "<<(p+animation+284)<<" "<<(p+command+16)<<"\n";
+            exit(4);
+        };
+        thread run([&]{ HleRun(p,data.c_str(),folder.c_str()); });
+        wait(control,1);
+        strcpy_s(p+control+8,32,"HorseProject");
+        strcpy_s(p+control+40,128,"Attack2");
+        word(control+4)=mode;
+        word(control)=2;
+        wait(control,mode==5 ? 5 : 3);
+        if (mode==1) {
+            constexpr size_t b=17176964;
+            ifstream f(folder/"hle-curves.bin",ios::binary);
+            f.seekg(4);
+            for (;;) {
+                char text[64]; unsigned state,heading,n;
+                f.read(text,64).read(reinterpret_cast<char*>(&state),4)
+                    .read(reinterpret_cast<char*>(&heading),4).read(reinterpret_cast<char*>(&n),4);
+                if (!f || n>512) exit(12);
+                vector<unsigned> points(n*2);
+                f.read(reinterpret_cast<char*>(points.data()),8*n);
+                if (state!=60 || heading!=0) continue;
+                strcpy_s(p+b+8,32,"HorseProject");
+                word(b+40)=state;
+                word(b+48)=12;
+                word(b+56)=points.at(24);
+                word(b+60)=points.at(25);
+                word(b+64)=bit_cast<unsigned>(270.f);
+                word(b)=2;
+                wait(b,3);
+                if (!fs::exists(data/"meshes/speeddatasinglefile.txt")) exit(13);
+                break;
+            }
+        }
+        if (mode==2) {
+            ifstream f(folder/"hle-animation.bin",ios::binary);
+            f.seekg(40);
+            for (int i=0;;i++) {
+                char name[128]; int header[8];
+                f.read(name,128).read(reinterpret_cast<char*>(header),32);
+                if (!f) exit(5);
+                if (string(name)=="Attack2") {
+                    word(animation+8)=i;
+                    word(animation+20)=bit_cast<unsigned>(1.f);
+                    word(animation+24)=bit_cast<unsigned>(.75f);
+                    if (step==5) {
+                        f.seekg(3*520,ios::cur);
+                        int before;
+                        f.read(name,128).read(reinterpret_cast<char*>(&before),4);
+                        if (!f || string(name)!="HitFrame") exit(14);
+                        word(animation+12)=2;
+                        word(animation+16)=3;
+                        word(animation+20)=before;
+                        word(animation+24)=bit_cast<unsigned>(.9f);
+                    }
+                    word(animation)=2;
+                    wait(animation,3);
+                    if (!fs::exists(data/"meshes/animationdatasinglefile.txt")) exit(6);
+                    if (step==5 && !fs::exists(data/"meshes/actors/horse/animations/attack2.hkx")) exit(15);
+                    break;
+                }
+                f.seekg(520LL*header[5]+16LL*header[6]+20LL*header[7],ios::cur);
+            }
+        }
+        if (mode==3) {
+            constexpr size_t b=34818536;
+            word(b+8)=0xff000800;
+            word(b+24)=1;
+            word(b+32)=1;
+            strcpy_s(p+b+40,32,"HorseProject");
+            strcpy_s(p+b+72,128,"FullCharacter.txt");
+            strcpy_s(p+b+200,128,"attackStart_Attack2");
+            strcpy_s(p+b+328,512,"None");
+            word(b)=2;
+            wait(b,3);
+            if (!fs::exists(data/"meshes/animationsetdatasinglefile.txt")) exit(16);
+        }
+        if (mode==5)
+            for (auto& f:fs::recursive_directory_iterator(data/"meshes")) if (f.is_regular_file()) exit(7);
+        if (mode==4) {
+            ifstream f(folder/"hle-reload.bin",ios::binary);
+            uint32_t spec[12];
+            f.read(reinterpret_cast<char*>(spec),sizeof(spec));
+            const auto frames=word(control+680).load();
+            if (!frames || !f) exit(8);
+            // Stand in for the live, in-engine sample batch with identity transforms.
+            auto t=reinterpret_cast<float*>(p+reload+32);
+            for (uint32_t j=0;j<frames*spec[5];j++,t+=12) t[7]=t[8]=t[9]=t[10]=1;
+            word(control+684)=frames;
+            wait(control+680,0);
+            auto working=fs::directory_iterator(root/"Work")->path();
+            auto size=fs::file_size(working);
+            fs::last_write_time(working,fs::last_write_time(working)+chrono::seconds(1));
+            wait(reload,1);
+            if (word(reload+8)!=1) { cerr<<(p+command-160); exit(9); }
+            word(reload+4)=1;
+            word(command+4)=1;
+            word(command)=2;
+            wait(command,3);
+            auto saved=data/"meshes/actors/horse/animations/attack2.hkx";
+            if (fs::file_size(saved)!=size) exit(10);
+            word(command)=5;
+            wait(command,6);
+            if (fs::exists(saved)) exit(11);
+        }
+        word(done)=1;
+        run.join();
+        cout<<"Passed mode "<<mode<<endl;
+    }
+    fs::remove_all(root);
+}

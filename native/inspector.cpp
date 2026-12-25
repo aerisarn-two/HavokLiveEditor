@@ -15,6 +15,7 @@
 #include "sets.h"
 #include "reload.h"
 #include "graph.h"
+#include "desktop.h"
 
 namespace inspector {
 namespace {
@@ -157,7 +158,7 @@ void tuning(const Snapshot& s, float scale)
 }
 
 namespace {
-    void render(IDXGISwapChain* chain, const Snapshot& s)
+    void render(IDXGISwapChain* chain, const Snapshot& s, bool picking=false)
     {
         if (!context && !initialize(chain)) return;
         ImGui::SetCurrentContext(context);
@@ -170,7 +171,7 @@ namespace {
         buffer->GetDesc(&desc);
         auto& io = ImGui::GetIO();
         io.DisplaySize = {float(desc.Width), float(desc.Height)};
-        if (s.count && !s.smoke) actorInput(window);
+        if (picking || (s.count && !s.smoke)) actorInput(window);
         using Clock = std::chrono::steady_clock;
         static auto last = Clock::now();
         const auto now = Clock::now();
@@ -178,9 +179,14 @@ namespace {
         last = now;
         ImGui_ImplDX11_NewFrame();
         ImGui::NewFrame();
-        if (s.count) {
+        if (picking) desktop::draw();
+        else if (s.count) {
             const bool editing = actors(s);
             if (s.manual) input(s, editing);
+        } else if (desktop::editing()) {
+            ImGui::Begin("Havok Live Editor",nullptr,ImGuiWindowFlags_AlwaysAutoResize);
+            ImGui::Text("Waiting for %s   /   End to stop",desktop::project());
+            ImGui::End();
         } else {
             const float scale = std::clamp(io.DisplaySize.y / 760, 0.9f, 1.5f);
             ImGui::GetStyle().FontScaleMain = scale;
@@ -197,8 +203,9 @@ namespace {
         immediate->OMSetRenderTargets(1, view.GetAddressOf(), nullptr);
         ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
         immediate->OMSetRenderTargets(1, prior.GetAddressOf(), depth.Get());
-        if (ImGui::GetDrawData()->TotalVtxCount > 0) {
+        if (!picking && ImGui::GetDrawData()->TotalVtxCount > 0) {
             drawn();
+#ifndef HLE_IN_PROCESS
             if (const auto graph = galleryFrame()) {
                 wchar_t path[48];
                 swprintf_s(path, L"hle-graph-%u.dds", graph);
@@ -216,22 +223,30 @@ namespace {
                 archive = false;
                 DirectX::SaveDDSTextureToFile(immediate.Get(), buffer.Get(), L"hle-frame.dds");
             }
+#endif
         }
     }
 
     HRESULT STDMETHODCALLTYPE present(IDXGISwapChain* chain, UINT interval, UINT flags)
     {
+        bool picking=false;
         if (isStandalone()) {
             if (chain != target || (flags & DXGI_PRESENT_TEST)) return original(chain, interval, flags);
             const bool focused = GetForegroundWindow() == window;
-            if (!captureActive(focused && (GetAsyncKeyState(VK_F10) & 0x8000),
-                               focused && (GetAsyncKeyState(VK_END) & 0x8000)))
+            static bool held;
+            const bool down = focused && (GetAsyncKeyState(VK_F10) & 0x8000);
+            const bool start = down && !held;
+            held=down;
+            const bool stop = focused && (GetAsyncKeyState(VK_END) & 0x8000);
+            if (!captureAvailable() && !closing()) return original(chain, interval, flags);
+            picking = desktop::picker(start,stop);
+            if (!picking && !captureActive(start && !stop,false))
                 return original(chain, interval, flags);
         }
         Snapshot data{};
-        if (chain == target && !(flags & DXGI_PRESENT_TEST) && snapshot(data)) {
+        if (chain == target && !(flags & DXGI_PRESENT_TEST) && (picking || snapshot(data) || desktop::editing())) {
             auto* prior = ImGui::GetCurrentContext();
-            render(chain, data);
+            render(chain, data, picking);
             ImGui::SetCurrentContext(prior);
         }
         const auto boundary = chain==target && !(flags & DXGI_PRESENT_TEST) ? reload::frameBoundary() : 0;

@@ -11,6 +11,8 @@
 #include "animation.h"
 #include "reload.h"
 #include "sets.h"
+#include "desktop.h"
+#include "capture_gate.h"
 
 namespace reload {
 namespace {
@@ -188,6 +190,8 @@ namespace {
 
     void advance(Clip* clip,const RE::hkbContext* context,float dt)
     {
+        desktop::CaptureGate gate;
+        if (!gate) return update(clip,context,dt);
         const auto w = enabled && !bypass && clip->animationBindingIndex==spec.binding ? owner(context) : nullptr;
         const auto edit = w && w->holder->GetFormID()==target ? published.load() : nullptr;
         if (!edit || !edit->needsUpdate() || field<uintptr_t>(clip,0x30)==8 ||
@@ -227,12 +231,47 @@ namespace {
         atomic_ref(capture->updated).store(edit->serial);
     }
 
+    // Sample a bounded batch from a validated, live Skyrim spline, never from
+    // user-supplied compressed bytes. The node owns the binding for this call.
+    void exportSpline(const void* anim)
+    {
+        auto* state=desktop::state();
+        if (!state) return;
+        const auto frames=atomic_ref(state->frames).load();
+        if (!frames) return;
+        static atomic_flag writing;
+        if (writing.test_and_set()) return;
+        auto progress=atomic_ref(state->filled);
+        const auto start=progress.load();
+        if (start<frames) {
+            const auto poseBytes=size_t(frames)*spec.tracks*48;
+            if (field<uintptr_t>(anim)!=splineTable || field<uint32_t>(anim,0x38)!=frames ||
+                frames<2 || poseBytes+size_t(frames)*spec.floats*4>capacity) {
+                progress.store(UINT32_MAX);
+            } else {
+                const auto end=min(start+16,frames);
+                alignas(16) float floats[128]{};
+                for (auto i=start;i<end;++i) {
+                    float time=spec.duration*(float(i)/float(frames-1));
+                    auto output=capture->bytes+size_t(i)*spec.tracks*48;
+                    spline(anim,time,spec.tracks,output,spec.floats,floats,nullptr);
+                    memcpy(capture->bytes+poseBytes+size_t(i)*spec.floats*4,floats,spec.floats*4);
+                }
+                progress.store(end);
+            }
+        }
+        writing.clear();
+    }
+
     void clipPose(RE::hkbClipGenerator* clip,const RE::hkbContext* context,const Output** inputs,
                   Output* output,float offset)
     {
+        desktop::CaptureGate gate;
+        if (!gate) return generate(clip,context,inputs,output,offset);
         auto w = enabled && offset==0 && clip->animationBindingIndex==spec.binding ? owner(context) : nullptr;
         auto anim = w ? original(*clip) : nullptr;
         const auto actor = w ? w->holder->GetFormID() : 0;
+        if (anim && actor && actor==target) exportSpline(anim);
         auto revision = anim && actor && actor==target && !bypass ? published.load() : nullptr;
         if (revision && revision->needsUpdate() && (atomic_ref(capture->updated).load()!=revision->serial ||
             atomic_ref(capture->failed).load()==revision->serial)) revision.reset();
@@ -301,7 +340,7 @@ namespace {
 
     bool load()
     {
-        ifstream file("hle-reload.bin",ios::binary);
+        ifstream file(desktop::file("hle-reload.bin"),ios::binary);
         if (!file.read(reinterpret_cast<char*>(&spec),sizeof(spec)) ||
             spec.clip>=animation::editor.clips.size() || spec.binding>=65535 ||
             !spec.tracks || spec.tracks>1024 || spec.floats>128 || spec.marker>=spec.tracks ||
@@ -380,12 +419,20 @@ namespace {
     }
 }
 
-bool install(Capture& data,uint32_t& draws)
+bool open(Capture& data)
 {
-    if (!load() || data.sequence || data.consumed || data.count || data.updated || data.failed ||
-        data.kind || data.rejected || data.stop || data.presented || data.smoke>5 || data.status>1 ||
+    if (!load() || data.sequence || data.kind || data.consumed || data.count || data.updated || data.failed ||
+        data.rejected || data.stop || data.presented || data.smoke>5 || data.status>1 ||
         data.requested || sets::enabled()) return false;
     capture = &data;
+    animation::editor.watch = spec.clip;
+    if (desktop::state()) enabled = true;
+    return true;
+}
+
+bool install(Capture& data,uint32_t& draws,bool dormant)
+{
+    if (!dormant && !open(data)) return false;
     counter = &draws;
     splineTable = REL::ID(233278).address();
     rawTable = REL::ID(233268).address();
@@ -416,13 +463,26 @@ bool install(Capture& data,uint32_t& draws)
         REL::safe_write(slot,&generate,8,&hook,8);
         return false;
     }
-    animation::editor.watch = spec.clip;
-    enabled = true;
+    if (!dormant) enabled = true;
     return true;
 }
 
 void select(uint32_t form) { target = form; resetProof(); }
 void disable() { enabled = false; }
+void clearHistory() { firstTag=0; }
+void clearCapture()
+{
+    enabled=false;
+    published.store(nullptr);
+    capture=nullptr;
+    target=sampled=0;
+    bypass=false;
+    firstTag=0;
+    *rejection=0;
+    mapping.clear();
+    floatMapping.clear();
+    spec={};
+}
 bool finished() { return atomic_ref(capture->stop).load()!=0; }
 
 uint32_t frameBoundary()
@@ -489,8 +549,12 @@ void automate(uint32_t peer)
         atomic_ref(capture->stop).store(1);
 }
 
-void draw(uint32_t selected,bool eligible)
+void draw(uint32_t selected,bool eligible,bool toggle,bool replay)
 {
+    if (eligible && toggle) {
+        if (selected!=target) { select(selected); bypass=false; }
+        else if (published.load()) { bypass=!bypass; resetProof(); }
+    }
     const auto form = target.load();
     const auto edit = published.load();
     animation::editor.watch = spec.clip;
@@ -498,7 +562,10 @@ void draw(uint32_t selected,bool eligible)
                         animation::editor.clips[spec.clip].name);
     ImGui::Text("Actor %08X  Binding %u  Tracks %u + %u  %.3fs",form,spec.binding,spec.tracks,spec.floats,spec.duration);
     ImGui::TextWrapped("%s",spec.asset);
-    if (eligible && selected!=form && !capture->smoke && ImGui::Button("Preview on this actor")) select(selected);
+    if (eligible && selected!=form && !capture->smoke && ImGui::Button("Preview on this actor [F8]")) {
+        select(selected);
+        bypass=false;
+    }
     ImGui::SeparatorText(spec.bone);
     bool seen[2]{};
     for (auto i=min<uint32_t>(atomic_ref(capture->count).load(),size(capture->samples)); i; --i) {
@@ -519,7 +586,15 @@ void draw(uint32_t selected,bool eligible)
         if (seen[0] && seen[1]) break;
     }
     ImGui::SeparatorText("Watcher");
-    ImGui::TextWrapped("%s",spec.watch);
+    if (auto* ui=desktop::state()) {
+        const auto* file=strrchr(spec.watch,'\\');
+        ImGui::TextUnformatted("%LOCALAPPDATA%\\HavokLiveEditor\\Work");
+        ImGui::TextWrapped("%s",file ? file+1 : spec.watch);
+        const auto total=atomic_ref(ui->frames).load();
+        if (atomic_ref(ui->state).load()==4) ImGui::TextWrapped("%s",ui->message);
+        else if (total) ImGui::Text("Play the clip to export: %u / %u",atomic_ref(ui->filled).load(),total);
+        else if (!edit) ImGui::TextDisabled("Edit the exported interleaved file and save it here.");
+    } else ImGui::TextWrapped("%s",spec.watch);
     if (edit && edit->overridePose) {
         ImGui::Text("Revision %u  %s  %.3fs  %u frames",edit->serial,
                     edit->meta.codec==5 ? "Spline" : "Interleaved",edit->meta.duration,edit->meta.frames);
@@ -533,9 +608,10 @@ void draw(uint32_t selected,bool eligible)
             ImGui::TextColored({1,.72f,.32f,1},"Incompatible live clock or trigger; save blocked");
         else if (sampled!=edit->serial) ImGui::TextDisabled("Waiting for matching clip sample");
         bool preview = !bypass;
-        if (ImGui::Checkbox("Preview actor",&preview)) { bypass = !preview; resetProof(); }
+        if (ImGui::Checkbox("Preview actor [F8]",&preview)) { bypass = !preview; resetProof(); }
     } else ImGui::TextDisabled("Original binding");
-    if (attack() && ImGui::Button("Replay attack")) animation::replay(form,attack());
+    const auto subject=desktop::editing() && eligible ? selected : form;
+    if (subject && attack() && (ImGui::Button("Replay attack [F7]") || replay)) animation::replay(subject,attack());
     if (auto rejected = atomic_ref(capture->rejected).load(); rejected && (!edit || edit->serial<rejected))
         ImGui::TextWrapped("Rejected %u; kept last valid revision. %s",rejected,rejection);
     auto status = atomic_ref(capture->status);
