@@ -132,10 +132,27 @@ int wmain(int argc,wchar_t** argv)
             wait(reload,1);
             if (word(reload+8)!=1) { cerr<<(p+command-160); exit(9); }
             word(reload+4)=1;
+            // An editor may truncate the file before rewriting it. A rejected
+            // refresh must neither authorize a save nor poison the next edit.
+            auto copy=folder/"template.hkx";
+            fs::copy_file(working,copy);
+            fs::resize_file(working,64);
+            wait(reload,2);
+            if (word(reload+8)!=2) exit(17);
+            word(reload+4)=2;
             word(command+4)=1;
             word(command)=2;
-            wait(command,3);
+            wait(command,4);
             auto saved=data/"meshes/actors/horse/animations/attack2.hkx";
+            if (fs::exists(saved)) exit(18);
+            word(command)=1;
+            fs::copy_file(copy,working,fs::copy_options::overwrite_existing);
+            wait(reload,3);
+            if (word(reload+8)!=1) exit(19);
+            word(reload+4)=3;
+            word(command+4)=3;
+            word(command)=2;
+            wait(command,3);
             if (fs::file_size(saved)!=size) exit(10);
             word(command)=5;
             wait(command,6);
