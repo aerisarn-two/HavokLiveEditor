@@ -429,8 +429,12 @@ void onMessage(SKSE::MessagingInterface::Message* message)
 {
     using Messages = SKSE::MessagingInterface;
     if (message->type == Messages::kPreLoadGame || message->type == Messages::kNewGame) {
-        if (!standalone || atomic_ref(session->motion.completed).load() ||
-            (desktop::state() && atomic_ref(desktop::state()->state).load())) stopCapture();
+        if (standalone) desktop::CaptureGate::invalidate(message->type == Messages::kPreLoadGame);
+        else stopCapture();
+        return;
+    }
+    if (standalone && message->type == Messages::kPostLoadGame) {
+        desktop::CaptureGate::loaded();
         return;
     }
     if (message->type != Messages::kDataLoaded || original) return;
@@ -760,7 +764,7 @@ void recycle()
 
 bool captureActive(bool start, bool stop)
 {
-    if (!ready || expired) return false;
+    if (!ready || expired || (start && desktop::CaptureGate::changingWorld())) return false;
     auto completed = atomic_ref(session->motion.completed);
     if (start) completed.store(1);
     if (stop) stopCapture();

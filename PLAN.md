@@ -8,8 +8,17 @@ Switching tools retires the previous capture after callbacks and file work finis
 The [archive check](research/README.md#in-process-editor) covers each writer and
 reverse restore. A disposable game verified live spline export, two-actor
 isolation, F8 undo, switching from Live HKX to AnimationData, reopening after
-End, cold loading of the shared file and journal restore. Next: test
-load-game invalidation during a preview on a native Windows profile.
+End, cold loading of the shared file and journal restore.
+
+**Post-0.2.0 · [load-game invalidation](research/README.md#changing-saves-during-live-hkx).**
+The two-horse test under WineDbg reproduced a stale F6 picker if a save was
+loaded before its catalog was ready. SKSE now blocks preview callbacks at
+PreLoadGame and the renderer cancels pending switches before reopening.
+Both loads passed with the fix: during Attack2 revision 1 and during catalog
+startup. The same references returned to stock poses after F10 → F6.
+The standard Release DLL restored MOVT on load and accepted a new preview.
+Next: repeat on native Windows across two different saves and test a change
+of camera view during preview. Structural graph migration is a separate test.
 
 **Primary goal: fine-tune creature projects in a running Skyrim session.**
 Select an actor to identify its project, see which movement source

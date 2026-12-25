@@ -58,14 +58,79 @@ The same process then returned to Actors and ran the 95% MOVT preview for
 limit. The history counter went 5,868 → 524 across a refresh. At draw
 2,666 the controller still returned 78.4/335.1 u/s (walk/run) on the player
 control, and F8 restored 82.5/352.8 by draw 2,675. The refresh clears
-measurement slots only, when the hook readers are idle. Next: exercise
-loading a different save during preview on Windows.
+measurement slots only, when the hook readers are idle.
 
 Separate F6 switching check on horse FF000801: SpeedData state 60 heading 0
 → AnimationData → Attack sets, 216 / 214 / 212 graph samples respectively,
 without returning to the main menu. Attack sets matched archive
 `FullCharacter.txt` to loaded owner 0, Attack2, HitFrame 0.5667 s and travel
 126.81 units. There was no melee context during this switching check.
+
+### Changing saves during Live HKX
+
+Steam 1.7.104.0, SKSE 2.3.1, dedicated WineDbg profile, QASmoke. The local
+fixture saves two EncHorseGrey actors to a new named save outside the regular
+Saves directory. It uses CommonLib's `BGSSaveLoadManager` on the main task
+queue. The fixture alone calls Save (35727, RVA 0x6227f0) and Load (35728,
+0x622f30) through the singleton (403340, 0x3223e60). The plugin listens for
+SKSE messages. No save/load detours are installed by HLE.
+
+Regression on the 0.2.0 code (fixture SHA-256
+`752504e17cab4d5ab4773deb5a6315b00ae00f97d982d183252b2e7d90689540`):
+loading during a +7 Horse_COM preview on FF000805 cleared revision 1,
+the target and measurements. F10 found FF000805 and FF000808 again.
+On the second load, delaying catalog startup after F6 kept the control
+state at zero through PreLoadGame and PostLoadGame. The old picker reached
+state 1 after the delay was released. The previous check missed both that
+window and pending tool switches.
+
+With the load barrier (fixture SHA-256
+`4055b36abd769de7f8fdfd313876578f07454bfbd22179d2fca9a72c4133188e`),
+WineDbg stopped once at `SkyrimSE.exe.unpacked+0x6227f0` and twice at
+`+0x622f30` from `BSTaskPool::ProcessTasks` (`Hooks_Threads.cpp:31`).
+RCX matched `[0x143223e60]` (`0x7c76fc71ecb0`); the name in R9 for Save
+and RDX for Load was `HLELoadCheckD275`. Both loads delivered SKSE messages
+2 and 3 with successful result. Trace SHA-256
+`4635d5a61f6006ca5066909a402c3a48c1eb3a80b65f62c928b6214f9ab33a9a`.
+
+1. At 0.68333 s in HorseProject / Attack2, FF00080B sampled revision 1,
+   Z 110.805, versus FF000814 at 103.805. Load retired the watcher, selection
+   and samples. Truncating the old work file after load produced no new
+   revision. F10 found the same references in 396 fresh graph samples.
+2. Load while reading the catalog again started at state 0. The worker
+   reached state 1 during shutdown but the picker stayed closed. F10 → F6
+   reopened Live HKX, exported 41 frames and sampled revision 0 on both
+   horses: Z 103.805 at the same time (scene 103.554). No loose HKX was
+   written. The disposable save and co-save were removed.
+
+Repeated after covering activation between the picker and capture start
+(fixture `fc817734d2a9aee94149cf15901446dba0c6de0d8687702ad446da4886931910`,
+`inprocess-world.log` SHA-256 `eff02818bf8b713adb2740abe25b780cd6e0cd21560eea9af34541ca033b2f3c`).
+At 0.66667 s FF000807 / FF00080B went from 110.554 / 103.554 to
+103.554 / 103.554. The second 108,256-byte export used a new path.
+Writing a valid revision to the previous path did not affect the new session.
+
+The uninstrumented Release DLL
+`ae7be48400ab744b1c4c9f2cb29b20a773285503ae387c736a53c42bda83db06`
+used keyboard input and a separate local test DLL for Save/Load only.
+Fixed-count Present stops sometimes preceded PostLoadGame or recycling.
+Instead, WineDbg stopped at `onMessage` (+0x2abd0): message 2 with the
+gate open, then message 3 with result 1, generation 1 and gate 0x90000000
+(loading and closed). Present → picker → `inspector::recycle` (+0x2bdb0)
+ran with 0x80000000 (closed, no readers). Player MOVT returned
+82.1425/352.766 → 78.0354/335.128 u/s before load and the original pair
+after F10. A second preview, undo, End and reopen passed. The debug
+sessions ended. All 81 research tests passed, as did the C++ check below
+under both GCC and MSVC. Next: test two different
+saves on native Windows and camera switching during a live preview.
+
+The portable callback check covers overlapping reads, a load completed
+between presents during a tool switch, and NewGame during a history refresh:
+
+```bash
+c++ -std=c++20 HavokLiveEditor/research/test_capture.cpp -o build/havok-live/test-capture
+build/havok-live/test-capture
+```
 
 ## Standalone SKSE inspector
 

@@ -412,3 +412,6 @@ id	rva	kind	name
 207896	0x1923ce8	vtable	Character
 38465	0x6c5030	code	SetActorBaseValue
 38462	0x6c4cb0	code	GetActorValue
+403340	0x3223e60	data	BGSSaveLoadManagerSingleton
+35727	0x6227f0	code	BGSSaveLoadManagerSave
+35728	0x622f30	code	BGSSaveLoadManagerLoad

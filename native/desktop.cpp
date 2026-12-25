@@ -111,7 +111,13 @@ uint32_t selected() { return actor; }
 bool picker(bool start,bool stop)
 {
     if (!control) return false;
-    if ((stop && (visible || inspector::captureActive(false,false))) || (start && (visible || editing()))) {
+    if (CaptureGate::changingWorld()) {
+        // A pending F6 switch and a picker still reading its catalog both
+        // belong to the old world, even when control->state is zero.
+        next=Next::closed;
+        if (visible || editing() || inspector::captureActive(false,false)) inspector::captureActive(false,true);
+        CaptureGate::acknowledgeReset();
+    } else if ((stop && (visible || inspector::captureActive(false,false))) || (start && (visible || editing()))) {
         next=stop ? Next::closed : Next::actors;
         inspector::captureActive(false,true);
     } else if (start && inspector::closing()) next=Next::actors;
