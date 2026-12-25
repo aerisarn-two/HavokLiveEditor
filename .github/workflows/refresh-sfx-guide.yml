@@ -1,0 +1,51 @@
+name: Publish 0.2.0 sound design guide
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/refresh-sfx-guide.yml']
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-dejavu-core poppler-utils
+          npm ci --prefix docs --ignore-scripts
+          node docs/build_manual.mjs
+          pdf=dist/HavokLiveEditor-Manual-EN.pdf
+          pdfinfo "$pdf" | grep -E '^Pages: +11$'
+          pdftotext -f 7 -l 7 "$pdf" cue.txt
+          grep -F 'SoundPlay.NPCHorseAttack' cue.txt
+          grep -F 'playback latency' cue.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sfx-guide
+          path: dist/HavokLiveEditor-Manual-EN.pdf
+          if-no-files-found: error
+  publish:
+    needs: render
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: sfx-guide
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          pdf=HavokLiveEditor-Manual-EN.pdf
+          gh release download v0.2.0 -p "$pdf" -D prior
+          echo "2072dea7df9cf471d3818d75fab26902ba776daac3018e923acfca332b05f2a3  prior/$pdf" | sha256sum -c -
+          gh release upload v0.2.0 "$pdf" --clobber
+          gh release download v0.2.0 -p "$pdf" -D published
+          cmp "$pdf" "published/$pdf"

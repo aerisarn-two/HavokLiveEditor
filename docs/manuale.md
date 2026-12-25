@@ -13,6 +13,7 @@ Se un cavallo scivola, il problema può essere il ritmo dell’animazione oppure
 | Correggere lo scivolamento a una certa velocità | SpeedData |
 | Accorciare un affondo | AnimationData → Travel scale |
 | Anticipare o ritardare il colpo | AnimationData → Event time |
+| Sincronizzare un effetto sonoro con il movimento | AnimationData → Event time (sezione 5A) |
 | Cambiare la stima della portata da parte dell’IA | Attack sets |
 | Sostituire l’animazione durante il gioco | Live HKX |
 
@@ -101,6 +102,38 @@ L’esempio propone **0,90 s** invece di **0,56667 s**. Prima di salvare, ripeti
 Inserisci un tempo assoluto anche per i trigger relativi alla fine. Rispetta gli eventi adiacenti. Se la sorgente manca, è condivisa o è ambigua, l’editor blocca la modifica dell’HKX.
 
 **Cached playback** cambia il ritmo in cache. **Motion duration** ridistribuisce i tempi delle chiavi di movimento. **Translation X/Y/Z** modifica una coordinata; **Rotation yaw delta** aggiunge una rotazione in gradi. Seleziona la chiave con **< / >**. In questo pannello solo **Travel scale** offre l’anteprima del movimento.
+
+## 5A · Sincronizzare gli effetti sonori con l’animazione
+
+Scegli il momento che vuoi far sentire: lo zoccolo che tocca terra, il sibilo di un fendente o l’inizio di un verso. Allinea al gesto **l’attacco udibile** del suono. Il file audio può iniziare con un silenzio o con un crescendo.
+
+![Primi 0,6 secondi dell’attacco del cavallo: SoundPlay a 0, weaponSwing a 0,333, preHitFrame a 0,400 e HitFrame a 0,567 secondi](../screenshots/creature-guide/sfx-timing.png)
+
+### Individuare il suono in Skyrim
+
+1. Seleziona un cavallo con **F10**, poi scegli **F6 → AnimationData → Attack2 → Event time**. Usa **< / >** per selezionare **SoundPlay**. Premi **Replay attack**.
+2. Cerca `SoundPlay.NPCHorseAttack` in **HKX track**. La parte dopo il punto identifica il suono. **Clone** mostra il trigger che il gioco ha creato per quell’annotazione. Le due righe non indicano una doppia riproduzione.
+3. Controlla **Last received**. Entrambi i cavalli della prova hanno ricevuto l’evento impostato a **0,000 s** a **0,0167 s**, un aggiornamento dopo. Il valore indica la ricezione dell’evento, non l’inizio udibile del suono.
+
+Sposta **SoundPlay** per sincronizzare il verso. Lascia **HitFrame** a **0,567 s** per mantenere invariato il momento del colpo.
+
+Se la clip contiene più eventi **SoundPlay**, confronta il tempo **Cached** con l’orario e il nome del suono in **HKX track**. **Last received** mostra l’ultimo evento ricevuto con quel nome, anche se hai selezionato un’occorrenza precedente.
+
+### Misurare lo scarto
+
+Registra più volte a velocità **1×** con audio e video sincronizzati. Mantieni costante la distanza della telecamera. Nell’editor audio segna il fotogramma del gesto e il primo attacco distinguibile nella forma d’onda. Dividi lo scarto in fotogrammi per il numero di fotogrammi al secondo della registrazione.
+
+| Cosa senti a velocità 1× | Cosa provare |
+|---|---|
+| Tre fotogrammi di anticipo a 60 fps | Ritarda l’evento di **3 ÷ 60 = 0,050 s**. Per questo cavallo sposta SoundPlay da **0,000** a **0,050**. |
+| Tre fotogrammi di ritardo a 60 fps | Sottrai **0,050 s**. Se l’evento è già a zero, verifica l’inizio del campione nell’editor audio. |
+| Solo alcune ripetizioni sono in ritardo | Confronta gli attacchi delle varianti sonore prima di spostare l’evento comune. |
+
+### Salvare e riascoltare
+
+Inserisci il nuovo **tempo assoluto in secondi dall’inizio della clip**, rispettando gli eventi adiacenti. Scegli **Save synchronized** per aggiornare insieme il file HKX condiviso e la cache. **Save cache time only** non sposta il suono. Il cursore di **Event time** non offre un’anteprima dal vivo.
+
+Riavvia Skyrim e ripeti l’azione. Confronta **Last received** e il suono registrato con la prima prova. Se l’evento è puntuale ma il suono tarda, controlla il campione e la catena di riproduzione. HLE sposta eventi esistenti. Per modificare i file audio o assegnare suoni usa l’editor audio o il Creation Kit.
 
 ## 6 · Cambiare la previsione dell’IA
 

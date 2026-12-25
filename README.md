@@ -41,6 +41,7 @@ Load a save near a creature, close the menus and press **F10**. Select a row wit
 | Try different walk or run limits | **MOVT** under **Enter**. Preview only, for one actor. |
 | Reduce foot sliding at a particular gait | **SpeedData**. Adjust a curve point for the current state and direction. |
 | Shorten a lunge or move the moment of impact | **AnimationData**. Preview **Travel scale** or edit **HitFrame** with a synchronized save. |
+| [Sync a sound effect to a gesture](docs/manual.md#5a--sync-sound-effects-to-animation) | **AnimationData → Event time**. Adjust the sound cue without moving **HitFrame**. |
 | Change how the AI estimates attack range | **Attack sets**. Change **MovingAttack** and wait for **AI confirmed**. |
 | Replace the pose or animation itself | **Live HKX**. Preview a compatible clip on one actor before saving. |
 

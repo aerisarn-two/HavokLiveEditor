@@ -3,7 +3,7 @@
 **Creature editing guide · 0.2.0**\
 Skyrim Special Edition 1.7.104.0 · Steam · Windows x64
 
-A horse can slide because its legs are cycling too quickly or because its controller is moving it too slowly. Start by measuring both. Then change one thing, watch the same movement again and decide whether the improvement belongs in a shared file.
+If a horse slides, compare its leg motion with its ground speed. Change one value, then watch the same gait again before saving.
 
 ![Creature tools for a selected horse](../screenshots/creature-guide/picker.png)
 
@@ -15,6 +15,7 @@ A horse can slide because its legs are cycling too quickly or because its contro
 | Feet slide at a particular speed | SpeedData | The animation blend at a requested speed |
 | An attack carries the creature too far | AnimationData | Travel stored for that motion |
 | The hit arrives early or late | AnimationData → Event time | The event source, its cached time, or both |
+| A sound starts too early or late | AnimationData → Event time | The sound cue’s timing (section 5A) |
 | The AI judges attack distance poorly | Attack sets | The prediction used for one attack mapping |
 | The pose or clip itself needs replacing | Live HKX | A working animation, previewed on one actor |
 
@@ -22,7 +23,7 @@ A horse can slide because its legs are cycling too quickly or because its contro
 
 ### Your first session
 
-Press **F10**, select a walking horse and press **Enter** for movement limits. Press **F6** for the other tools. HLE reads the project from the creature. You can try another tool or creature without leaving Skyrim.
+Press **F10**, select a walking horse and press **Enter** for movement limits. **F6** opens the other tools for that creature’s project.
 
 ## 1 · Install and open the editor
 
@@ -130,6 +131,38 @@ A source may be an annotation in the animation or a trigger in a behavior. Enter
 ### Other fields
 
 **Cached playback** changes the cached rate. **Motion duration** redistributes movement key times. **Translation X/Y/Z** edits one position key; **Rotation yaw delta** turns one rotation key in degrees. Use **< / >** to select a key. These are file edits; only **Travel scale** has a live motion preview here.
+
+## 5A · Sync sound effects to animation
+
+Match the sound’s **audible attack** to a visible gesture, such as a hoof touching ground. Silence or a soft lead-in can put that attack well after the start of the file.
+
+![First 0.6 seconds of the stock horse attack: SoundPlay at 0, weaponSwing at 0.333, preHitFrame at 0.400 and HitFrame at 0.567 seconds](../screenshots/creature-guide/sfx-timing.png)
+
+### Find the cue in Skyrim
+
+1. Select a horse with **F10**. Open **F6 → AnimationData → Attack2 → Event time**. Use **<** or **>** to select **SoundPlay**, then click **Replay attack**.
+2. Find `SoundPlay.NPCHorseAttack` under **HKX track**. The suffix identifies the sound. **Clone** is the same cue in the running game, not a second playback.
+3. Read **Last received**. Both test horses received the **0.000 s** cue at **0.0167 s**, one game update later. This measures event delivery, not audible onset.
+
+Move **SoundPlay** for the call. Leave **HitFrame** at **0.567 s** to preserve combat timing.
+
+If a clip has several **SoundPlay** entries, match the **Cached** time and the sound name on **HKX track**. **Last received** shows the latest event with that name, even if you selected an earlier occurrence.
+
+### Measure the offset
+
+Record several passes at **1×** with synced audio and video. Keep the camera distance fixed. In your DAW, mark the gesture and the first clear attack in the waveform. Divide the gap in frames by the recording’s frame rate.
+
+| At 60 fps | Correction |
+|---|---|
+| 3 frames early | Add **3 ÷ 60 = 0.050 s**. For this horse, try **0.000 → 0.050 s**. |
+| 3 frames late | Subtract **0.050 s**. Already at zero? Check the sample’s lead-in. |
+| Varies by take | Compare the attacks of the sound variants before moving a shared cue. |
+
+### Save and listen again
+
+Set the **absolute time in clip seconds** between neighboring events. **Event time** has no live preview. Choose **Save synchronized** to update the shared HKX and cache together. **Save cache time only** leaves the trigger in place.
+
+Restart Skyrim and replay. Compare **Last received** and the new recording with the original. If the event moved but the sound is still late, check the sample and playback latency. Use your DAW for audio edits and the Creation Kit for sound assignments.
 
 ## 6 · Change how the AI predicts a hit
 
