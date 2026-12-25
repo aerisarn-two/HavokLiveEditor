@@ -256,6 +256,14 @@ Open **New Attack2 action**. Keep `HLE_Attack2` or copy a name and click **Paste
 | Nested state + hit event | State 2 plays the same clip and sends `<name>_Hit` at HitFrame |
 | Referenced state + hit event | The same branch in a separate `HLEProbe.hkx` |
 
+**Try branch once** plays the chosen layout on the selected stock horse. Start at rest, off the mount. The editor uses temporary project files and test event names, then restores the original graph when the attack and its blend finish. If the horse stays busy before the preview, the request expires. The new event names take effect with the shared save.
+
+Look for **Original graph restored** and the separate playback check. F6, F10 and End wait for a safe return to the original graph. If you load a save during the test, reopen F10 and select the actor again.
+
+![The temporary branch on horse FF000808 plays Attack2 on slot 1](../screenshots/creature-guide/branch2.png)
+
+![The same horse back on its original graph, with HitFrame and the marker verified](../screenshots/creature-guide/branch-back2.png)
+
 **Save shared behavior** writes `meshes\actors\horse\behaviors\HorseBehavior.hkx` and, for the last option, creates the child alongside it. Restart Skyrim, open Behavior again and click **Replay HLE_Attack2** (or your chosen name). Check **Signals** for the hit event. Another mod or script can request the new action. Adding it does not change the AI’s attack selection. Use **Restore last save** to undo both files together.
 
 ![After restart HLE_Attack2 enters nested state 2 and plays Attack2 on binding 1](../screenshots/creature-guide/graph-hit.png)

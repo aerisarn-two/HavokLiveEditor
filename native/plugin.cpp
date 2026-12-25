@@ -265,16 +265,24 @@ void graphCourse(unsigned draw)
         if (!ref || firstWord(ref.get())!=actorTable || ref->GetFormID()!=session->roster[i].form ||
             ref->GetFormID()>>24!=0xff) continue;
         auto actor=static_cast<RE::Actor*>(ref.get());
-        if (draw!=410) graphtrace::audit(*actor);
-        if (draw!=320+90*i) continue;
+        const bool brake=session->debug.smoke==graphtrace::brakeGraph;
+        const unsigned second=brake ? 475 : 410;
+        if (draw!=second) graphtrace::audit(*actor);
+        if (draw!=(i ? second : 320)) continue;
         const auto target=course[i+2].get();
         if (!target || firstWord(target.get())!=actorTable || target->GetFormID()!=session->roster[i+2].form ||
             target->GetFormID()>>24!=0xff || target->GetParentCell()!=actor->GetParentCell()) continue;
-        if (session->debug.smoke==graphtrace::angleGraph) {
+        if (brake || session->debug.smoke==graphtrace::angleGraph) {
             // A spawned target can snap to a distant vertex and then wander.
-            // Place just the target at request time; measure both actual XYs.
+            // Brake also resets both actors to the same walkable start.
             if (reinterpret_cast<const uintptr_t*>(actorTable)[0xa9]!=address(37309)) continue;
             auto p=actor->GetPosition();
+            if (brake) {
+                p.x=-1710.f;
+                p.y=1327.f;
+                actor->SetPosition(p,true);
+                p=actor->GetPosition();
+            }
             p.x+=175.f;
             p.y+=550.f;
             static_cast<RE::Actor*>(target.get())->SetPosition(p,true);
@@ -446,19 +454,19 @@ namespace worldTrial {
     string name;
     bool prepare()
     {
-        if (standalone || session->debug.smoke!=graphtrace::worldGraph) return true;
+        if (standalone || !graphtrace::isWorld(session->debug.smoke)) return true;
         ifstream("hle-graph-save.txt") >> name;
         return name.size()==24 && name.starts_with("HLEGraph") &&
                name.find_first_not_of("0123456789abcdef",8)==string::npos;
     }
     bool enabled() {
-        return !standalone && session->debug.smoke==graphtrace::worldGraph &&
+        return !standalone && graphtrace::isWorld(session->debug.smoke) &&
                animation::editor.trial==graphtrace::trial && ready;
     }
     void run(unsigned phase)
     {
         if (!enabled() || atomic_ref(session->contact.done).load()) return;
-        const bool after=phase!=315 && phase!=480;
+        const bool after=phase!=179 && phase!=315 && phase!=480;
         if (expired.load()!=after) return;
         if (phase==380) {
             auto camera=RE::PlayerCamera::GetSingleton();
@@ -479,13 +487,15 @@ namespace worldTrial {
                 return;
             }
             const auto file=graphtrace::worldSample(actor,phase);
-            valid &= file==(!after && !i ? 2u : 1u);
+            valid &= file==(!after && phase!=179 && !i ? 2u : 1u);
             if ((phase==60 && file) || (phase==240 && file==1))
                 actor.NotifyAnimationGraph(RE::BSFixedString("attackStart_Attack2"));
         }
         if (!valid || after) return;
         if (auto mgr=RE::BGSSaveLoadManager::GetSingleton()) {
-            if (phase==315) mgr->Save(name.c_str());
+            if (phase==179) mgr->Save(name.c_str());
+            if (phase==315) mgr->Save(session->debug.smoke==graphtrace::crossSave ?
+                (name+"Private").c_str() : name.c_str());
             if (phase==480) mgr->Load(name.c_str());
         }
     }
@@ -932,6 +942,7 @@ void drawn()
     const auto draw = atomic_ref(session->contact.draws).fetch_add(1);
     if (standalone) {
         if (animation::editor.trial==reload::trial) reload::receive();
+        if (animation::editor.trial==graphtrace::trial) graphtrace::updatePreview();
         // Keep the draft, graph tokens, file exchange and published previews.
         // Only recent measurements refer to these slots. Never wait for jobs.
         auto& s=*session;
@@ -970,6 +981,8 @@ void drawn()
         if (session->debug.smoke>=graphtrace::stageGraph) {
 #ifndef HLE_IN_PROCESS
             if (worldTrial::enabled()) {
+                if (session->debug.smoke==graphtrace::crossSave && draw==179)
+                    SKSE::GetTaskInterface()->AddTask([]{ worldTrial::run(179); });
                 if (draw==315 || draw==480) SKSE::GetTaskInterface()->AddTask([draw]{ worldTrial::run(draw); });
                 if (draw>=480) return;
             }
@@ -989,7 +1002,8 @@ void drawn()
                 });
             }
             if (courseTest) {
-                if (draw==160 || draw==320 || draw==400 || draw==410 || draw==500 || draw==640 || draw==780 || draw==1040)
+                const unsigned second=session->debug.smoke==graphtrace::brakeGraph ? 475 : 410;
+                if (draw==160 || draw==320 || draw==400 || draw==second || draw==500 || draw==640 || draw==780 || draw==1040)
                     SKSE::GetTaskInterface()->AddTask([draw] { graphCourse(draw); });
                 return;
             }

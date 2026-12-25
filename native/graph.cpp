@@ -1,5 +1,6 @@
 #include <SKSE/Impl/PCH.h>
 #include <SKSE/Trampoline.h>
+#include <SKSE/API.h>
 #include <RE/A/Actor.h>
 #include <RE/B/BShkbAnimationGraph.h>
 #include <RE/B/BSAnimationGraphManager.h>
@@ -69,6 +70,20 @@ namespace {
     bool clockAvailable;
     bool installed;
     unsigned history;
+    // The worker owns temporary loose files until the task returns the
+    // mailbox. Only the main thread touches the live graph manager.
+    enum class Preview { idle, waiting, playing, restored, rejected, timeout, lost, failed };
+    atomic<Preview> preview;
+    enum Evidence : unsigned { entered=1, played=2, hit=4, marker=8, returned=16, duplicate=32 };
+    atomic_uint evidence;
+    atomic_bool queued;
+    // Equality cookie only. Never dereference a remembered pointer. The
+    // deactivation hook invalidates it even when a load has closed admission.
+    atomic_uintptr_t privateClone;
+    atomic_bool recovering;
+    atomic_bool recoveryFailed;
+    uint32_t previewGraph, previewStart, privateNodes;
+    size_t stockSources;
     atomic_bool cancelStop;
     struct Gate {
         uint32_t graph, clip, expires;
@@ -99,9 +114,9 @@ namespace {
         return t;
     }
 
-    bool load()
+    bool load(const char* manifest="hle-graph.bin")
     {
-        ifstream input(desktop::file("hle-graph.bin"),ios::binary);
+        ifstream input(desktop::file(manifest),ios::binary);
         auto number = [&] {
             int n=0;
             input.read(reinterpret_cast<char*>(&n),4);
@@ -132,7 +147,7 @@ namespace {
                 const int offset=number(),delta=number();
                 if (!f.offsets.emplace(delta,unsigned(sources.size())).second) return false;
                 auto& s=sources.emplace_back();
-                s.file=i+1;
+                s.file=unsigned(files.size()-1);
                 s.offset=offset;
                 s.name=text();
                 s.type=text();
@@ -209,6 +224,8 @@ namespace {
 
     void onDeactivate(Graph* graph,Context c)
     {
+        auto cookie=reinterpret_cast<uintptr_t>(graph);
+        privateClone.compare_exchange_strong(cookie,0);
         desktop::CaptureGate admission;
         if (admission && enabled) {
             const auto id=motion::retire(graph);
@@ -226,6 +243,7 @@ namespace {
         const auto old=stage.old;
         const auto g=wrapper->behaviorGraph, previous=old->behaviorGraph;
         const auto count=[](unsigned file) {
+            if (desktop::bundled() && file==2) return int(privateNodes);
             if (file==2 && capture->smoke==referenceGraph) return 182;
             return capture->smoke==branchGraph && file==2 ? 179 : 177;
         };
@@ -393,6 +411,11 @@ namespace {
             if (runtime.data() && runtime[s.key].data() && names[s.key]==runtime[s.key].data())
                 name=names[s.key].c_str();
         }
+        if (form==subject && s.owner==2 && preview==Preview::playing && m->name.data() &&
+            !strcmp(m->name.data(),"RootBehavior")) {
+            if (s.key==132 && s.before==0 && s.after==21) evidence|=entered;
+            if (s.key==18 && s.before==21 && s.after==0) evidence|=returned;
+        }
         post(s,name);
     }
 
@@ -441,7 +464,7 @@ namespace {
 
 bool install(Capture& data,uint32_t& counter,bool dormant)
 {
-    if (data.smoke>referenceGraph || data.clock || data.count || data.dropped || (!dormant && !load())) return false;
+    if (data.smoke>brakeGraph || data.clock || data.count || data.dropped || (!dormant && !load())) return false;
     if (data.smoke>=lifetime && strcmp(animation::editor.project,"HorseProject")) return false;
     capture=&data;
     draws=&counter;
@@ -464,15 +487,15 @@ bool install(Capture& data,uint32_t& counter,bool dormant)
     }
     const auto choiceSite=REL::ID(59386).address()+0x114;
     const auto buildSite=REL::ID(32893).address()+0x11c;
-    if (data.smoke>=stageGraph) {
+    if (dormant || data.smoke>=stageGraph) {
         pairedTable=REL::ID(232610).address();
         sceneTable=REL::ID(205145).address();
         if (field<uintptr_t>(reinterpret_cast<void*>(pairedTable),4*8)!=REL::ID(63048).address()) return false;
         build=reinterpret_cast<Build>(REL::ID(63585).address());
         const bool reference=data.smoke==referenceGraph;
-        if (files.size()!=(reference?4:3) || files[1].root!="HorseRootBehavior" || files[2].root!="HLE01RootBehavior" ||
-            files[1].events!=files[2].events || files[1].vars!=files[2].vars || files[1].types!=files[2].types ||
-            trampoline.free_size()<32 || *reinterpret_cast<const uint8_t*>(buildSite)!=0xe8 ||
+        if (!dormant && (files.size()!=(reference?4:3) || files[1].root!="HorseRootBehavior" || files[2].root!="HLE01RootBehavior" ||
+            files[1].events!=files[2].events || files[1].vars!=files[2].vars || files[1].types!=files[2].types)) return false;
+        if (trampoline.free_size()<48 || *reinterpret_cast<const uint8_t*>(buildSite)!=0xe8 ||
             buildSite+5+field<int>(reinterpret_cast<void*>(buildSite),1)!=reinterpret_cast<uintptr_t>(build)) return false;
         if (reference) {
             auto names=files[2].events;
@@ -534,6 +557,9 @@ bool open(uint32_t form)
     for (auto& address:addresses) address=0;
     clearHistory();
     if (!load()) return false;
+    stockSources=sources.size();
+    preview=recoveryFailed ? Preview::failed : Preview::idle;
+    queued=false;
     subject=form;
     attackOneGraph=0;
     attackOne=UINT32_MAX;
@@ -542,7 +568,7 @@ bool open(uint32_t form)
         if (!strcmp(clips[i].name,"Attack2")) animation::editor.watch=i;
         if (!strcmp(clips[i].name,"Attack1")) attackOne=i;
     }
-    clockAvailable=desktop::state()->graph.stock && files.size()==2 &&
+    clockAvailable=!recoveryFailed && desktop::state()->graph.stock && files.size()==2 &&
         files[1].root=="HorseRootBehavior" && files[1].events.size()==141 &&
         files[1].events[129]=="attackStart_Attack2" && files[1].events[41]=="attackStart_Attack1" &&
         attackOne!=UINT32_MAX && animation::editor.watch!=UINT32_MAX;
@@ -625,7 +651,54 @@ void observe(const Graph& graph,uint32_t form,uint32_t slot,uint32_t graphID,uin
             n.time=clip->localTime;
         }
     }
+    if (f.owner==2 && form==subject && preview==Preview::playing) {
+        bool state=false,clip=false;
+        for (unsigned i=0;i<f.count;++i) {
+            const auto& n=f.nodes[i];
+            const auto& node=sources[n.source];
+            if (n.kind==1 && node.name=="Attack1Behavior" && n.value==(privateNodes==177 ? 1 : 2)) state=true;
+            if (n.kind==2 && node.name=="Attack2" && n.value==1 && node.file==(privateNodes==182 ? 3 : 2)) clip=true;
+        }
+        if (state && clip) evidence|=played;
+    }
     atomic_ref(f.ready).store(stamp(),memory_order_release);
+#ifndef HLE_IN_PROCESS
+    if (capture->smoke==brakeGraph && f.words==76 && f.draw>=(form==subject ? 320u : 475u)) {
+        static atomic_bool probed[2];
+        const auto direction=bit_cast<float>(f.variables[45]);
+        if (direction>.001f && direction<.999f && !probed[form!=subject].exchange(true)) {
+            SKSE::GetTaskInterface()->AddTask([form,step,graphID,direction] {
+                if (!enabled) return;
+                auto ref=RE::TESForm::LookupByID(form);
+                if (!ref || field<uintptr_t>(ref)!=REL::ID(207886).address()) return;
+                auto actor=static_cast<RE::Actor*>(ref);
+                Manager m;
+                if (!actor->GetAnimationGraphManagerImpl(m) || !m) return;
+                RE::BSSpinLockGuard lock(m->GetRuntimeData().updateLock);
+                if (m->graphs.size()!=1) return;
+                auto w=m->graphs[0].get();
+                if (!w || w->holder!=actor || !motion::matches(graphID,w->behaviorGraph)) return;
+                for (auto& ch:m->boundChannels) {
+                    if (!ch || field<uintptr_t>(ch.get())!=REL::ID(207557).address()) continue;
+                    float value;
+                    if (!actor->GetGraphVariableFloat(ch->channelName,value)) return;
+                    Signal s{0,form,drawID(),braking,owner(w->behaviorGraph),graphID,int(step),
+                             int(ch->value),bit_cast<int>(value),direction};
+                    post(s,ch->channelName.c_str());
+                }
+            });
+        }
+    }
+#endif
+}
+
+void receipt(uint32_t slot,const char* tag)
+{
+    if (!enabled || preview!=Preview::playing || slot>=size(capture->frames)) return;
+    auto& frame=capture->frames[slot];
+    if (!atomic_ref(frame.ready).load() || frame.actor!=subject || frame.owner!=2) return;
+    const unsigned flag=!_stricmp(tag,"HitFrame") ? hit : !_stricmp(tag,"cannedTurnStrafeLeft90") ? marker : 0;
+    if (flag && (evidence.fetch_or(flag)&flag)) evidence|=duplicate;
 }
 
 void target(uint32_t form) { subject=form; }
@@ -821,32 +894,33 @@ void audit(RE::Actor& actor)
     snapshot(cacheAfter);
 }
 
-void rebuild(RE::Actor& actor,uint32_t draw,bool afterLoad)
+namespace {
+enum class Swap { busy, unchanged, attached, unknown };
+
+Swap replaceManager(RE::Actor& actor,uint32_t draw,bool afterLoad,uint32_t& pending)
 {
-    static uint32_t pending=discardAt;
-    const auto now=drawID();
     if (!build || actor.GetFormID()!=subject || actor.IsDisabled() || staging ||
-        draw!=pending || !actor.GetActorRuntimeData().currentProcess) return;
-    if (afterLoad) {
-        if (enabled || capture->smoke!=worldGraph || draw!=restoreAt) return;
-    } else if (!enabled || now<=draw || now>draw+idleWindow+1) return;
+        !actor.GetActorRuntimeData().currentProcess) return Swap::busy;
     auto holder=static_cast<RE::IAnimationGraphManagerHolder*>(&actor);
-    if (field<uintptr_t>(holder)!=REL::ID(207892).address()) return;
+    if (field<uintptr_t>(holder)!=REL::ID(207892).address()) return Swap::busy;
     Manager before,after;
-    if (!holder->GetAnimationGraphManagerImpl(before) || !before) return;
+    if (!holder->GetAnimationGraphManagerImpl(before) || !before) return Swap::busy;
     // AE 1.7.104 initializes the update lock at +A0 but not the word at +B4.
     RE::BSSpinLockGuard lock(before->GetRuntimeData().updateLock);
-    if (before->graphs.size()!=1 || before->GetRuntimeData().activeGraph) return;
+    if (before->graphs.size()!=1 || before->GetRuntimeData().activeGraph) return Swap::busy;
     auto old=before->graphs[0].get();
     const auto restoreDraw=longTrial(capture->smoke) ? courseRestore : restoreAt;
     const bool restore=draw==restoreDraw;
     if (!old || old->holder!=&actor || !old->rootNode || !old->projectName.c_str() ||
         owner(old->behaviorGraph)!=(restore?2:1) ||
-        !old->behaviorGraph->isActive || strcmp(old->projectName.c_str(),"HorseProject")) return;
-    if (blockers(actor,*old)) return;
-    if (longTrial(capture->smoke) || afterLoad) {
+        !old->behaviorGraph->isActive || strcmp(old->projectName.c_str(),"HorseProject")) return Swap::busy;
+    if (desktop::bundled() && !restore && !motion::matches(previewGraph,old->behaviorGraph)) return Swap::unchanged;
+    if (desktop::bundled() && restore && privateClone!=reinterpret_cast<uintptr_t>(old->behaviorGraph))
+        return Swap::unchanged;
+    if (blockers(actor,*old)) return Swap::busy;
+    if (longTrial(capture->smoke) || afterLoad || desktop::bundled()) {
         float speed;
-        if (!old->GetGraphVariableFloat(RE::BSFixedString("Speed"),speed) || speed!=0) return;
+        if (!old->GetGraphVariableFloat(RE::BSFixedString("Speed"),speed) || speed!=0) return Swap::busy;
     }
     if (transfersBlend(capture->smoke) && draw==discardAt) {
         const RE::BSFixedString name("blendFast");
@@ -855,7 +929,7 @@ void rebuild(RE::Actor& actor,uint32_t draw,bool afterLoad)
             old->behaviorGraph->data->variableInfos.size()!=76 ||
             old->behaviorGraph->data->variableInfos[26].m_type.get()!=RE::hkbVariableInfo::VARIABLE_TYPE_REAL ||
             !old->GetGraphVariableFloat(name,baseline) || baseline!=.1f || !old->SetGraphVariableFloat(name,.2f))
-            return;
+            return Swap::busy;
     }
     // Read-only single-path view consumed by AE 32893 (+108 path, stride 118).
     struct Path { byte pad[0x108]; const char* path; uint64_t tail; };
@@ -869,9 +943,9 @@ void rebuild(RE::Actor& actor,uint32_t draw,bool afterLoad)
     auto create=reinterpret_cast<bool (*)(RE::IAnimationGraphManagerHolder*,Paths*)>(REL::ID(32893).address());
     bool built=create(holder,&paths);
     staging=nullptr;
-    if (!holder->GetAnimationGraphManagerImpl(after) || !after || after->graphs.size()!=1) return;
+    if (!holder->GetAnimationGraphManagerImpl(after) || !after || after->graphs.size()!=1) return Swap::unknown;
     auto next=after->graphs[0].get();
-    if (!next) return;
+    if (!next) return Swap::unknown;
     if (built && next!=old && !next->rootNode) {
         auto bind=reinterpret_cast<void (*)(Wrapper*,RE::BSFadeNode*)>(REL::ID(63596).address());
         bind(next,old->rootNode);
@@ -885,6 +959,120 @@ void rebuild(RE::Actor& actor,uint32_t draw,bool afterLoad)
     Signal s{0,subject,drawID(),afterLoad?world:revision,owner(next->behaviorGraph),afterLoad?0u:token(next),int(draw),
              int(stage.validated),int(attached)};
     post(s,stage.reject?"Discard staged graph":restore?"Restore stock graph":"Install private graph");
+    if (stage.validated && attached && s.owner==stage.expected) {
+        if (desktop::bundled()) privateClone=restore ? 0 : reinterpret_cast<uintptr_t>(next->behaviorGraph);
+        return Swap::attached;
+    }
+    return next==old && !built ? Swap::unchanged : Swap::unknown;
+}
+}
+
+void rebuild(RE::Actor& actor,uint32_t draw,bool afterLoad)
+{
+    static uint32_t pending=discardAt;
+    const auto now=drawID();
+    if (draw!=pending) return;
+    if (afterLoad) {
+        if (enabled || !isWorld(capture->smoke) || draw!=restoreAt) return;
+    } else if (!enabled || now<=draw || now>draw+idleWindow+1) return;
+    replaceManager(actor,draw,afterLoad,pending);
+}
+
+bool previewBusy()
+{
+    if (!desktop::bundled() || !enabled) return false;
+    auto state=atomic_ref(desktop::state()->graph.state).load();
+    return state>=5 && state<=8;
+}
+
+// Present keeps the old manifest alive until this task has released it.
+// The game may keep exactly this clone across a load, even when the save
+// predates the preview. Neither FormID nor a HorseProject name proves it.
+bool recoverPreview()
+{
+    if (recovering) return false;
+    if (preview==Preview::failed) recoveryFailed=true;
+    if (!privateClone || recoveryFailed) return true;
+    recovering=true;
+    SKSE::GetTaskInterface()->AddTask([] {
+        struct Reset { ~Reset() { recovering=false; } } reset;
+        if (!desktop::CaptureGate::drained() || !privateClone) return;
+        auto ref=RE::TESForm::LookupByID(subject.load());
+        if (!ref || field<uintptr_t>(ref)!=REL::ID(207886).address()) return;
+        uint32_t pending=0;
+        auto result=replaceManager(*static_cast<RE::Actor*>(ref),restoreAt,true,pending);
+        if (result==Swap::attached) preview=Preview::restored;
+        else if (result!=Swap::busy && privateClone) preview=Preview::failed;
+    });
+    return false;
+}
+
+void updatePreview()
+{
+    if (!previewBusy()) return;
+    auto& box=desktop::state()->graph;
+    auto state=atomic_ref(box.state);
+    if (state.load()==6 && desktop::CaptureGate::tryRotate()) {
+        unsigned staged=6;
+        if (!state.compare_exchange_strong(staged,7)) {
+            desktop::CaptureGate::endRotation();
+            return;
+        }
+        clearHistory();
+        files.resize(2);
+        sources.resize(stockSources);
+        const auto kind=box.kind;
+        bool ok=clockAvailable && kind<=2 && load("hle-private.bin") && files.size()==(kind==2 ? 4 : 3) &&
+            files[2].root=="HLE01RootBehavior" && files[1].events==files[2].events &&
+            files[1].vars==files[2].vars && files[1].types==files[2].types;
+        if (ok && kind==2) {
+            auto names=files[1].events;
+            swap(names[0],names[46]);
+            ok=files[3].root=="HLE_ProbeMG" && files[3].events==names &&
+                files[3].vars==files[1].vars && files[3].types==files[1].types && files[3].offsets.size()==4;
+        }
+        if (!ok) {
+            files.resize(2);
+            sources.resize(stockSources);
+        }
+        privateNodes=kind==2 ? 182 : kind==1 ? 179 : 177;
+        previewStart=drawID();
+        preview=ok ? Preview::waiting : Preview::rejected;
+        state.store(ok ? 7 : 8);
+        desktop::CaptureGate::endRotation();
+    }
+    if (state.load()!=7 || queued.exchange(true)) return;
+    SKSE::GetTaskInterface()->AddTask([epoch=desktop::CaptureGate::generation.load()] {
+        desktop::CaptureGate admission;
+        if (epoch!=desktop::CaptureGate::generation) return;
+        struct Reset { ~Reset() { queued=false; } } reset;
+        if (!admission || !enabled) return;
+        auto mailbox=atomic_ref(desktop::state()->graph.state);
+        if (mailbox.load()!=7) return;
+        auto finish=[&](Preview result) { preview=result; mailbox.store(8); };
+        auto ref=RE::TESForm::LookupByID(subject.load());
+        if (!ref || field<uintptr_t>(ref)!=REL::ID(207886).address()) {
+            // A missing form during a world change does not retire a clone.
+            if (privateClone) return;
+            return finish(Preview::lost);
+        }
+        auto actor=static_cast<RE::Actor*>(ref);
+        const bool restore=preview==Preview::playing;
+        if (restore && !privateClone) return finish(Preview::lost);
+        const auto age=drawID()-previewStart;
+        if (!restore && age>idleWindow) return finish(Preview::timeout);
+        if (restore && age<12) return;
+        uint32_t pending=0;
+        const auto result=replaceManager(*actor,restore ? restoreAt : installAt,false,pending);
+        if (result==Swap::busy) return;
+        if (result!=Swap::attached) return finish(!restore && result==Swap::unchanged ?
+                                                  Preview::rejected : Preview::failed);
+        if (restore) return finish(Preview::restored);
+        previewStart=drawID();
+        evidence=0;
+        preview=Preview::playing;
+        actor->NotifyAnimationGraph(RE::BSFixedString("IdleChairSitting"));
+    });
 }
 void replayPrivate(RE::Actor& actor,uint32_t serial)
 {
@@ -991,7 +1179,7 @@ namespace {
                     "%u   %s #%d    %d > %d   C%u",s.draw,*s.name ? s.name : "?",s.key,s.before,s.after,s.clone);
                 if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s",s.owner ? files[s.owner].path.c_str() : "Unresolved");
             } else if (s.kind==revision) {
-                if (capture->smoke>=stageGraph)
+                if (capture->smoke>=stageGraph || (desktop::bundled() && s.key!=129))
                     ImGui::TextColored(mint,"%u   %s   validated %d   attached %d",s.draw,s.name,s.before,s.after);
                 else ImGui::TextColored(mint,"%u   %s   nested %d > %d",s.draw,s.name,s.before,s.after);
             } else if (s.kind==condition) {
@@ -1116,7 +1304,8 @@ namespace {
 
     void edgePanel(const Frame& live,bool following)
     {
-        if (!apply || (desktop::bundled() && !clockAvailable) || live.actor!=subject || gate.load()) return;
+        if (!apply || (desktop::bundled() && (!clockAvailable || previewBusy() || live.owner!=1)) ||
+            live.actor!=subject || gate.load()) return;
         if (auto edit=request.load()) {
             if (live.draw>=edit->expires || (!capture->smoke && ImGui::Button("Cancel private preview")))
                 request.compare_exchange_strong(edit,nullptr);
@@ -1151,6 +1340,41 @@ namespace {
             return;
         }
         if (state==2) { ImGui::TextDisabled("Validating behavior..."); return; }
+        if (state>=5) {
+            ImGui::TextWrapped("%s",state==5 ? "Staging the private branch..." :
+                state==8 ? "Removing preview files..." : preview==Preview::playing ?
+                "Private branch active. Restoring when idle..." : "Waiting for an idle graph...");
+            return;
+        }
+        switch (preview.load()) {
+            case Preview::restored: {
+                unsigned expected=entered|played|hit|returned;
+                if (privateNodes!=177) expected|=marker;
+                ImGui::TextColored(mint,"Original graph restored.");
+                const unsigned seen=evidence.load();
+                if (seen==expected)
+                    ImGui::TextColored(mint,"Verified Attack2 / slot 1 / HitFrame%s",privateNodes==177 ? "" : " + marker");
+                else {
+                    ImGui::TextColored(amber,"Playback not confirmed");
+                    if (!(seen&entered)) ImGui::TextDisabled("No entry into attack state 21");
+                    if (!(seen&played)) ImGui::TextDisabled("Expected nested state or slot 1 missing");
+                    if (!(seen&hit)) ImGui::TextDisabled("No HitFrame receipt");
+                    if ((expected&marker) && !(seen&marker)) ImGui::TextDisabled("No hit marker receipt");
+                    if (!(seen&returned)) ImGui::TextDisabled("No return to state 0");
+                    if (seen&duplicate) ImGui::TextDisabled("Repeated hit or marker");
+                }
+                break;
+            }
+            case Preview::timeout: ImGui::TextWrapped("No quiet update. Stop movement and try again."); break;
+            case Preview::rejected: ImGui::TextWrapped("Candidate rejected. Original graph retained."); break;
+            case Preview::lost:
+                ImGui::TextColored(amber,"Actor or graph retired. Select the actor again with F10.");
+                return;
+            case Preview::failed:
+                ImGui::TextColored(amber,"Graph unconfirmed. Restart Skyrim before editing.");
+                return;
+            default: break;
+        }
         if (state>=3) ImGui::TextWrapped("%s",box.message);
         if (state==3 || !ImGui::CollapsingHeader("New Attack2 action")) return;
         if (!*box.action) strcpy_s(box.action,"HLE_Attack2");
@@ -1168,6 +1392,13 @@ namespace {
         if (ImGui::SmallButton("Reset")) strcpy_s(box.action,"HLE_Attack2");
         ImGui::Text("Root 0 > 21 / %d    Attack2   slot 1",kind ? 2 : 1);
         if (kind) ImGui::TextWrapped("HitFrame sends %s_Hit.",box.action);
+        if (clockAvailable && live.owner==1 && !gate.load() && !request.load() &&
+            ImGui::Button("Try branch once")) {
+            previewGraph=live.graph;
+            preview=Preview::idle;
+            atomic_ref(box.state).store(5);
+            return;
+        }
         ImGui::TextWrapped("Shared: HorseBehavior.hkx%s. Restart to use the new action.",
             kind==2 ? " + HLEProbe.hkx" : "");
         if (ImGui::Button("Save shared behavior")) atomic_ref(box.state).store(2);
@@ -1175,7 +1406,7 @@ namespace {
 
     void clockPanel(const Frame& live,const vector<const Frame*>& timeline)
     {
-        if (!clockAvailable || live.actor!=subject) return;
+        if (!clockAvailable || live.actor!=subject || previewBusy()) return;
         static Breakpoint hit;
         if (cancelStop.exchange(false)) hit={};
         const auto& events=files[live.owner].events;
@@ -1270,7 +1501,7 @@ void draw(uint32_t form,uint32_t slot)
     if (watch.hit && held>=0) ImGui::TextColored(amber,"Trace breakpoint   /   game continues");
     const auto drops=atomic_ref(capture->dropped).load();
     if (drops) ImGui::TextColored(amber,"%u dropped observations",drops);
-    if (!capture->smoke && !gate.load() && ranges::find(file.events,"attackStart_Attack2")!=file.events.end() &&
+    if (!capture->smoke && !gate.load() && !previewBusy() && ranges::find(file.events,"attackStart_Attack2")!=file.events.end() &&
         ImGui::Button("Replay Attack2")) animation::replay(form,"attackStart_Attack2");
     if (ImGui::BeginTabBar("graph")) {
         for (auto tab:{"States","Signals","Variables","Nodes","Source"}) {

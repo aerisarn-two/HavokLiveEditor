@@ -33,7 +33,7 @@ def trace_choice(va,command,pointer):
 def trace(va, command, pointer, session, candidate=None, mode=None):
     probes, rows = {}, []
     tokens = {0:0}
-    isolated = mode in ("stage","swap","sync","blend","rebind","camera","world","branch-private","reference-private")
+    isolated = mode in ("stage","swap","sync","blend","rebind","camera","world","cross-save","branch-private","reference-private")
 
     def watch(key):
         bp = re.search(r"Breakpoint (\d+) at ",command(f"break *{va[key]:#x}"))
@@ -83,7 +83,7 @@ def trace(va, command, pointer, session, candidate=None, mode=None):
     watch(50790)
     if mode=="camera":
         watch(50796)
-    if mode=="world":
+    if mode in ("world","cross-save"):
         watch(35727)
         watch(35728)
 
@@ -96,7 +96,7 @@ def trace(va, command, pointer, session, candidate=None, mode=None):
         va = va | {"inputID":va[63591]+0xde}
     attacks = 0
     for _ in range(300):
-        response = command("cont",240 if mode in ("world","mount") else 100)
+        response = command("cont",240 if mode in ("world","cross-save","mount") else 100)
         bp = re.search(r"Stopped on breakpoint (\d+) at ",response)
         if not bp or bp[1] not in probes:
             command("bt")
@@ -163,7 +163,8 @@ def trace(va, command, pointer, session, candidate=None, mode=None):
                         del probes[number]
         elif key in (35727,35728):
             name = command(f'x/s {reg("r9" if key==35727 else "rdx"):#x}').strip()
-            require(obj==pointer(va[403340]) and name==(GAME/"hle-graph-save.txt").read_text(),
+            suffix="Private" if mode=="cross-save" and key==35727 and draw>300 else ""
+            require(obj==pointer(va[403340]) and name==(GAME/"hle-graph-save.txt").read_text()+suffix,
                     "Wrong graph save or manager")
             row["save"] = name
             if key==35728:
@@ -563,13 +564,20 @@ def check_mount(data):
     require(not synced,"Synchronization flag remained set")
 
 
-def check_world(data):
+def check_world(data,*,cross=False):
     from graph_trace import check_slot_receipts
     debug = data["debug"]
     rows = debug["lifetime"]
-    save,load = (single(rows,k) for k in (35727,35728))
-    require(re.fullmatch("HLEGraph[0-9a-f]{16}",save["save"]) and
-            save["save"]==load["save"] and save["obj"]==load["obj"]!=0 and
+    load = single(rows,35728)
+    saves = [r for r in rows if r["id"]==35727]
+    require(len(saves)==1+int(cross),"Wrong number of saves")
+    save = saves[-1]
+    if cross:
+        require(saves[0]["obj"]==save["obj"] and saves[0]["save"]==load["save"] and
+                180<=saves[0]["draw"]<=181 and rows.index(saves[0])<rows.index(save)<rows.index(load),
+                "Did not load the earlier stock save")
+    require(re.fullmatch("HLEGraph[0-9a-f]{16}",load["save"]) and
+            save["save"]==load["save"]+("Private" if cross else "") and save["obj"]==load["obj"]!=0 and
             316<=save["draw"]<=317 and 481<=load["draw"]<=482,"Wrong save/load boundary")
     world = [s for s in debug["signals"] if s["kind"]=="world"]
     messages = [s for s in world if s["name"]=="SKSE"]
@@ -586,14 +594,15 @@ def check_world(data):
             recovery[0]["before"]==recovery[0]["after"]==1 and recovery[0]["order"]>post["order"],
             "Missing explicit stock recovery after load")
     previous = 0
-    for phase in (315,480,60,80,110,170,240,260,290,360):
+    phases = (315,480,60,80,110,170,240,260,290,360)
+    for phase in ((179,)+phases if cross else phases):
         samples = [s for s in world if s["key"]==phase]
-        prior = phase in (315,480)
-        private = prior or phase<=170
+        prior = phase in (179,315,480)
+        private = phase!=179 and (prior or phase<=170)
         require([s["actor"] for s in samples]==[first,peer] and all(s["name"]=="World sample" for s in samples) and
                 [s["owner"] for s in samples]==[2 if private else 1,1] and
                 previous<samples[0]["order"]<samples[1]["order"] and
-                all((s["order"]<recovery[0]["order"])==private for s in samples) and
+                all((s["order"]<recovery[0]["order"])==(private or prior) for s in samples) and
                 all(s["order"]<pre["order"] if prior else s["order"]>post["order"] for s in samples),
                 f"Wrong graph at world phase {phase}")
         previous = samples[1]["order"]
@@ -614,7 +623,8 @@ def check_world(data):
             "Wrong post-load graph identities")
     results = isolated_report(data,True,rebind=True,world=True)
     check_slot_receipts(data,results)
-    print("Private save -> capture closed -> bindings 0/1 -> explicit restore -> 1/1 -> idle")
+    print(("Earlier stock save" if cross else "Private save") +
+          " -> capture closed -> bindings 0/1 -> explicit restore -> 1/1 -> idle")
     return results
 
 

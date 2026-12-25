@@ -14,7 +14,7 @@ from verify import EXE, require
 
 SIGNALS = ("event","condition","blend","control","tracepoint","retirement","revision",
            "variableLink","eventLink","channelLink","cacheLink","propertyLink","migration","auditHeader",
-           "actorRead","cacheAfter","vectorRead","world","paired","mount")
+           "actorRead","cacheAfter","vectorRead","world","paired","mount","braking")
 HORSE = "meshes/actors/horse/behaviors/horsebehavior.hkx"
 STOCK = "4c8bb97e7cff2bce9a19ceb78fa72193fa7a2afeaf88e2747e3c08371648fb2c"
 CHARACTER = "meshes/actors/horse/characters/horse.hkx"
@@ -30,8 +30,8 @@ REFERENCE = {
 }
 COLD = {"transition":FIXTURE,"branch":BRANCH,"reference":REFERENCE[HORSE]}
 LIFETIME = ("lifetime","replace")
-COURSES = ("course","angle")
-REBIND = ("rebind","camera","world")
+COURSES = ("course","angle","brake")
+REBIND = ("rebind","camera","world","cross-save")
 PROBED = ("branch-private","reference-private")
 ISOLATED = ("stage","swap","sync","blend","mount",*PROBED,*REBIND,*COURSES)
 REVISION = "b18dd66911cf65396bc9851e8f8ff877a9f2977921770295ea0ed6b3263e390d"
@@ -205,7 +205,7 @@ class Graph:
             require(digest(dest.read_bytes())==expected,"Project changed during staging: "+key)
         modes = {None:0,"horse":1,"slots":1,"slots-stock":1,"bear":2,"step":3,"lifetime":4,"replace":4,**dict.fromkeys(COLD,5),"private":6,
                  "stage":7,"swap":8,"rebind":8,"sync":9,"course":10,"blend":11,"angle":12,"camera":13,"world":14,"mount":15,
-                 "branch-private":16,"reference-private":17}
+                 "branch-private":16,"reference-private":17,"cross-save":18,"brake":19}
         struct.pack_into("<I",session,GRAPH,modes[self.smoke])
         self.candidate = None
         if self.smoke in ISOLATED:
@@ -652,10 +652,10 @@ def report(data,smoke):
         return private_report(data)
     if smoke in COURSES:
         from graph_course import verify_course
-        return verify_course(data,angled=smoke=="angle")
-    if smoke=="world":
+        return verify_course(data,angled=smoke!="course",brake=smoke=="brake")
+    if smoke in ("world","cross-save"):
         from graph_lifetime import check_world
-        return check_world(data)
+        return check_world(data,cross=smoke=="cross-save")
     if smoke=="mount":
         from graph_lifetime import check_mount
         return check_mount(data)

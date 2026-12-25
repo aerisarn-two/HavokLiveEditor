@@ -110,6 +110,8 @@ sealed class Assets
               "Asset changed. Reopen Skyrim: "+key);
     }
 
+    public bool Archived(string key) => packed.ContainsKey(key) && !loose.ContainsKey(key);
+
     public string? Latest() => !Directory.Exists(History) ? null :
         Directory.GetFiles(History,"*.save").OrderDescending().FirstOrDefault();
 

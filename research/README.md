@@ -2891,6 +2891,131 @@ machine observations per tag per actor. A entered nested 2, slot 1.
 This tests the new output name rather than the earlier #46 probe.
 F6 restore removed both files together. F10 returned 252 samples.
 
+The first **Try branch once** test (`d4be99fd…`, archive library
+`f1cb18ee…`) installed the referenced branch at draw 126 on FF000806
+and played state 2, Attack2 slot 1. The files were gone after playback,
+but the verifier only read the latest 82 of 276 signals and missed
+the restore. The UI also lost selection after cleanup overtook the
+first restored sample. Follow the selected form across retirement and
+check the entire signal history. The archive test now rejects a loose
+animation introduced after indexing and verifies three temporary
+layouts and their cleanup (`446b074f…`).
+
+Repeat with input fixture `4c2a0671…`: FF000808 kept the selection
+through three install → attack → restore cycles in one process. Referenced
+state 2: install 130, HitFrame + marker 163, restore 222. Inline state 2:
+326, 360, 419. Transition only: 529, 562 (no marker), 622. Each input
+was #132, the test verified the restore signals and removal of the
+temporary files after every run. Do not equate root dispatch with actor
+receipt. The next build checks both, plus the active clip's source file.
+
+Receipt repeat: `Editor.lib` `446b074f…`, Release link `a5b5aa30…`,
+input fixture `fe1b3db60cf04db38b1197279e2bdc8008b7dea9799cca4f34d07dd69986603d`.
+FF000808, peer FF000809. Evidence masks were 31, 31 and 23: entry 1,
+correct nested state plus active Attack2 source and binding 2, HitFrame
+receipt 4, test marker receipt 8 on the two modified branches only,
+return 16. No repeated hit or marker (32). Screenshots show the active
+referenced branch on G18 and stock restored on G19. All three previews
+cleaned up their temporary files and F10 reopened the browser.
+
+### Returning to an earlier stock save (AE 1.7.104)
+
+`--graph-smoke cross-save`, mapped mode 18, DLL
+`835079dc9d80d82f6b8e759a8fbccfafefe0b0340773b88bb2f6d785ef0a93a7`,
+JSON `d610d58d5e019cde844de203378e9ead60e10d4220a41df87a159b2597fc72d6`.
+WineDbg stopped at 35727 twice: stock at draw 180, private at 316.
+At 481, 35728 received the first name, without the `Private` suffix.
+FF000808 kept manager 50 and private graph 48 across the load. The first
+post-load replay used Attack2 slots 0/1; a quiet rebuild gave A manager
+53, graph 55, and both actors played slot 1. FF00081B kept manager 18
+and graph 21. Verified live and offline. This pair shared the same
+references across two saves. Never restore on the basis of FormID alone.
+
+The in-process recovery build (`Editor.lib` `8ccda6d7…`, Release
+`0e46269b…`) retains the staged files until the active task has finished
+and checks the exact private clone with the manager update lock held.
+The deactivation callback also clears the identity while admission is
+closed. The 16-stage archive test, 115 research tests and ledger checks
+(433 IDs, 72 RTTI tables, 95 dispatch slots) passed before the braking
+experiment.
+
+Recovery fixture `6cb44461dfd488193d675cf404c28022cbf57fc221d1e5a094c979413cb21e2b`
+on FF000803 (peer FF000808). Interrupted the referenced preview during
+playback four times. First, 35728 at `+622f30` loaded the earlier
+stock save. SKSE messages 2/3 crossed epochs 1/2, then the private
+identity cleared with a verified stock attachment (`restored`, 3).
+Reopened Behavior with 214 samples. F6 returned to the picker, End
+closed the tool and F10 reopened the actor list (388 samples). These
+three requests each arrived while the clone was still active and all
+finished with a verified restore. No temporary horse HKX remained.
+
+Actor unload fixture `f734109a…`, Release link `01ea83f4…`: disabled
+FF000806 mid-branch in QASmoke. The deactivation invalidated the
+identity, reported retirement (`lost`, 6) and released the lease.
+Re-enabled the actor; both FF000806 and FF000808 reappeared. Reopened
+Behavior from F10. A new referenced run restored normally (3) and
+verified all five playback checks (31). Disable/enable was local test
+input, never a recovery operation.
+
+### Triggered direction reads (AE 1.7.104)
+
+`--graph-smoke brake`, mode 19, DLL `a12737768260c51818bdcded159bfd77bee430d5d342d4bfc2f66a9b1f2daecd`.
+First run, `brake-01/graph-brake.json` `2789336c…`: both path calls
+started at (−1683.268,1311.107), target offset (175,550). Repositioned
+B before its request. FF000809 private G21 step 348 (draw 619) and
+FF00080D stock G18 step 670 (draw 672) entered .5-turn braking at
+115.36 and 117.55 u/s respectively. The queued reads ran at 619 and
+673 before the next update in both cases. Channel 207557, the actor
+REAL getter and graph word 45 all held `0x3f000000`. The independent
+probe checks passed. The full course failed its diagonal-travel gate:
+B advanced only about 47 units on X. Retain the failed capture.
+Same-build repeat (`brake-02/`) again caught both .5 channels, this
+time at draws 620/676. B advanced 47.57 units on X. Increase the target
+X offset to 230 for `brake` only, keeping the >50 requirement.
+At 230 (`brake-03/`, `8e195218…`), B passed 50 and read .5 at 682,
+but A finished entirely forward. Next request: (205,550).
+At 205 (`brake-04/`, `30000cc3…`), only B braked at .5, read at
+670. The two targets share the requested XY but may move independently.
+Next request: (190,550).
+At 190 (`brake-05/`, `dea5261a…`), only B braked at .5 and it moved
+40 units on X. A's first moving samples were displaced about −25,+15
+from the path call in all five tests. B alone had been repositioned.
+Next: apply the same placement to both at (−1710,1327) before the
+original (+175,+550) request.
+
+**Passed**, Debug `ea13a49bb7a77f34b647a10bf8fb226a6de1f802b4a243020bc7430437fb3ca6`,
+JSON `8f3803f2db2520eb1fbf42b119f3afc911c053f4a2173b7b77d8c415165a66cd`.
+WineDbg 37893 confirmed (−1710,1327) → (−1535,1877) at 321 and 476.
+Different chickens and avoidance paths, not identical trajectories.
+FF00080A private G21 travelled 522.61 units (ΔX 77.94); FF000816
+stock G18 travelled 316.48 (ΔX 61.63). At 599 and 656 respectively
+the first non-forward sample was .5 while speed fell. Channel 207557
+and holder agreed before the next update. Of 15/13 non-forward samples
+14/13 reached the next forward blend. 14 audits, 448 blend checks,
+entry and idle receipts at 341/614 and 494/671. Restore at 946.
+
+**Lease cancellation**, stock archive check `dfbcb112…`: 18 stages
+including close before admission and close with the lease held.
+The worker and renderer now claim state 6 by compare/exchange. Closing
+cannot remove a staged file after admission. The worker publishes each
+complete file with a no-replace rename and checks slots again before
+offering the lease.
+
+### Closing during mount (AE 1.7.104)
+
+Local input DLL `af11d2e94b0d32c98ef8e243aea8b957b06bf0eeb13f57bf02a822e850b51429`.
+The fixture delayed the first restore attempt to age 112 and requested
+`ActivateRef` on FF000806 after the referenced action. The player mounted.
+With mask 23 (paired generator, synchronization flag, mounted, busy),
+F10 requested the browser. At mounted idle the mask was 4. A second
+`ActivateRef` started dismount (23). All three observations had the same
+clone, mailbox 7 and four staged files. At check 300 the mask was zero,
+the restore succeeded (3), the clone token cleared, the four files were
+gone and the browser returned with 256 samples. This interrupted the
+editor, not the synchronized action. The release DLL does not activate
+the horse or artificially delay the restoration. 117 research tests and
+the strengthened first-blend and origin controls passed.
+
 ### Deferred calibration experiments
 
 Test a longer straight path, isolate the 0/0.05 heading boundary under

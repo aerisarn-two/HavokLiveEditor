@@ -8,6 +8,91 @@ sealed unsafe partial class Editor
     const int GraphBox=Control+688;
     const string Horse="meshes/actors/horse/";
     const string Behavior=Horse+"behaviors/horsebehavior.hkx", Child=Horse+"behaviors/hleprobe.hkx";
+    const string PreviewProject=Horse+"hle01project.hkx", PreviewCharacter=Horse+"characters/hle01.hkx",
+                 PreviewBehavior=Horse+"behaviors/hle01behavior.hkx";
+
+    // Keep the tested path, symbol layout and character bindings for the
+    // private preview. The shared action has its own new input/output names.
+    Dictionary<string,byte[]> PrivateFiles(Layout stock,int kind)
+    {
+        static byte[] Rename(byte[] source,string before,string after) {
+            byte[] needle=Encoding.ASCII.GetBytes(before+"\0");
+            int offset=source.AsSpan().IndexOf(needle);
+            Check(offset>=0 && source.AsSpan().LastIndexOf(needle)==offset &&
+                  before.Length==after.Length,"Unexpected project path");
+            Encoding.ASCII.GetBytes(after).CopyTo(source,offset);
+            return source;
+        }
+        var bytes=assets.Files[Behavior]();
+        Dictionary<string,byte[]> files=new() {
+            [PreviewProject]=Rename(assets.Files[stock.Project](),@"Characters\Horse.hkx",@"Characters\HLE01.hkx"),
+            [PreviewCharacter]=Rename(assets.Files[stock.Character](),@"Behaviors\HorseBehavior.hkx",@"Behaviors\HLE01Behavior.hkx"),
+            [PreviewBehavior]=kind==2 ? GraphFixture.Reference(bytes,false,true) :
+                GraphFixture.AddTransition(bytes,true,kind==1)
+        };
+        if (kind==2) files.Add(Child,GraphFixture.Reference(bytes,true,true));
+        var map=new Dictionary<string,Func<byte[]>>(assets.Files);
+        foreach (var (key,raw) in files)
+            Check(map.TryAdd(key,()=>raw) && !File.Exists(assets.Physical(key)),"Preview path in use: "+key);
+        var layout=Walk(PreviewProject,map);
+        Check(layout.Graphs.Count==(kind==2 ? 2 : 1) && layout.Graphs[0].Path==PreviewBehavior &&
+              layout.Slots.SequenceEqual(stock.Slots) && layout.Rig==stock.Rig &&
+              files.All(f=>Hash(f.Value)==layout.Hashes[f.Key]),"Unexpected private graph");
+        using var w=new BinaryWriter(File.Create(Path.Combine(folder,"hle-private.bin")));
+        w.Write(layout.Graphs.Count);
+        foreach (var g in layout.Graphs) WriteGraph(w,layout,g);
+        return files;
+    }
+
+    void Preview(Layout layout,int kind)
+    {
+        ValidateProject();
+        Check(layout.Slots.All(key=>assets.Archived(key) && !File.Exists(assets.Physical(key))),
+              "Private playback requires stock character slots");
+        var files=PrivateFiles(layout,kind);
+        List<FileStream> held=[];
+        List<string> created=[];
+        try {
+            foreach (var (key,raw) in files.Reverse()) {
+                string path=assets.Physical(key);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                var temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+                var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+                try {
+                    using (output) {
+                        output.Write(raw);
+                        output.Flush(true);
+                    }
+                    File.Move(temp,path);
+                    created.Add(key);
+                } finally { File.Delete(temp); }
+                held.Add(File.Open(path,FileMode.Open,FileAccess.Read,FileShare.Read));
+                Check(Hash(File.ReadAllBytes(path))==Hash(raw),"Preview changed during staging");
+            }
+            ValidateProject();
+            Check(layout.Slots.All(key=>!File.Exists(assets.Physical(key))),"Character slot changed during staging");
+            Publish(GraphBox,6);
+            // Once admitted the renderer owns the lease through any
+            // in-flight game task, including recovery after a load.
+            while (true) {
+                int state=Read(GraphBox);
+                if (state is not (6 or 7)) break;
+                if (state==6 && Read(Done)!=0 && Interlocked.CompareExchange(ref Word(GraphBox),8,6)==6) break;
+                Thread.Sleep(20);
+            }
+        } finally {
+            foreach (var handle in held) handle.Dispose();
+            Exception? failure=null;
+            foreach (var key in created.AsEnumerable().Reverse()) {
+                try {
+                    string path=assets.Physical(key);
+                    if (File.Exists(path) && Hash(File.ReadAllBytes(path))==Hash(files[key])) File.Delete(path);
+                } catch (Exception e) { failure??=e; }
+            }
+            if (failure!=null) throw new IOException("Preview cleanup failed: "+failure.Message,failure);
+        }
+        Publish(GraphBox,1);
+    }
 
     static void WriteGraph(BinaryWriter w,Layout layout,Behavior file)
     {
@@ -104,10 +189,12 @@ sealed unsafe partial class Editor
         Publish(Control,3);
         if (!stock) return;
         while (Read(Done)==0) {
-            if (Read(GraphBox)!=2) { Thread.Sleep(20); continue; }
+            int request=Read(GraphBox);
+            if (request is not (2 or 5)) { Thread.Sleep(20); continue; }
             try {
                 int kind=Read(GraphBox+8);
                 Check(kind is >=0 and <=2,"Unknown branch type");
+                if (request==5) { Preview(layout,kind); continue; }
                 string action=Name(GraphBox+12,64);
                 ValidateProject();
                 var bytes=assets.Files[Behavior]();

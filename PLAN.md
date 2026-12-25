@@ -171,7 +171,7 @@ variable and event breakpoints hold the trace. The real clock gate
 is restricted to the first stock horse's stable Attack2 after HitFrame.
 Replay `2529ae1d…` indexed 79 behavior files for 46/46 projects.
 
-**Stage 7 in progress — [graph lifetime and structural edits](research/README.md#graph-lifetime-and-structural-edits).**
+**Stage 7 — [graph lifetime and structural edits](research/README.md#graph-lifetime-and-structural-edits), stock HorseProject.**
 HorseProject, DLL `af16544b…`: a 3D refresh retained the manager
 and graph. Disabling the spawned actor detached the manager before
 destruction. Re-enabling recreated the process, manager, wrapper,
@@ -317,13 +317,27 @@ after sharing the character-rooted traversal with the DLL.
 one-shot private Attack1, shared referenced action authoring, cold
 playback on both horses (#141 → #25 → #142), restore and F10 passed
 with input fixture `0d079cfb…`. Release link `78bb3edd…`.
-Next: preview a newly authored branch without a shared save. Reproduce braking on
-stock and private graphs on the same path,
-auditing the channel on the first non-forward sample of each run.
-Track the intermittent pose fault.
-Cross-save recovery, interruption of paired clips and general structural authoring
-remain open. Keep disable/enable
-confined to lifetime tests.
+**Try branch once** (`4c2a0671…`) restored FF000808 three times in
+one session after a referenced branch, an inline branch and a transition.
+The first run lost the selected row on return; follow the actor after
+retiring its graph. The receipt repeat on `fe1b3db6…` passed all three
+branches including the no-marker control. [Earlier stock save](research/README.md#returning-to-an-earlier-stock-save-ae-17104):
+`835079dc…` retained the private clone even when the loaded save predated
+its creation. A quiet rebuild restored slots 0/1 → 1/1. The in-process
+fixture `6cb44461…` restored the referenced branch after loading the
+earlier save and on F6, End and F10 during playback. Actor unload
+`f734109a…` retired the private identity and a subsequent preview passed.
+After five failed routes, [braking](research/README.md#triggered-direction-reads-ae-17104)
+passed with `ea13a49b…`: identical placement and targets, .5 on
+the graph, manager channel and actor getter at 599/656, 14/13
+non-forward inputs consumed. [F10 during mount](research/README.md#closing-during-mount-ae-17104)
+passed with `af11d2e9…`. The same four files and clone survived mount,
+mounted idle and dismount. Only the quiet graph was replaced.
+This closes the stock-horse trial for three layouts. General authoring,
+mid-scene changes and recovery from an unconfirmed attachment remain
+outside the verified set. Track the intermittent pose fault. Keep
+disable/enable confined to lifetime tests. Next: cold gait repeat and
+live FBX pose exchange.
 
 Deferred calibration: resolve mixed-clip transitions, heading switching near zero and
 missing contact windows before extending the fitter to additional points.

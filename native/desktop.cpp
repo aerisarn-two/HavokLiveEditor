@@ -10,6 +10,7 @@
 #include "inspector.h"
 #include "capture_gate.h"
 #include "reload.h"
+#include "graph.h"
 
 #ifdef HLE_IN_PROCESS
 extern "C" void HleRun(void*,const wchar_t*,const wchar_t*);
@@ -46,7 +47,8 @@ namespace {
             HleRun(memory,(fs::path(exe).parent_path()/"Data").c_str(),workspace.c_str());
             // Manifests may still be needed by Present after a successful save.
             while (!inspector::closing()) Sleep(40);
-            for (const auto* name:{"catalog.txt","hle-curves.bin","hle-animation.bin","hle-sets.bin","hle-reload.bin","hle-graph.bin"}) {
+            for (const auto* name:{"catalog.txt","hle-curves.bin","hle-animation.bin","hle-sets.bin","hle-reload.bin",
+                                   "hle-graph.bin","hle-private.bin","hle-markers.bin"}) {
                 error_code ec;
                 fs::remove(workspace/name,ec);
             }
@@ -122,7 +124,10 @@ bool picker(bool start,bool stop)
         inspector::captureActive(false,true);
     } else if (start && inspector::closing()) next=Next::actors;
     if (inspector::closing()) {
-        if (running || !CaptureGate::drained()) return false;
+        if (!CaptureGate::drained() || !graphtrace::recoverPreview()) return false;
+        unsigned leased=7;
+        atomic_ref(control->graph.state).compare_exchange_strong(leased,8);
+        if (running) return false;
         active=visible=false;
         inspector::recycle();
         *control={};

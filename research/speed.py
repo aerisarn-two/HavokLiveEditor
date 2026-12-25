@@ -35,7 +35,7 @@ bSaveOnPause=0
     if fixed_step:
         settings = settings.replace("sIntroSequence=", "iFPSClamp=60\nsIntroSequence=")
     if save_name:
-        require(re.fullmatch("HLEGraph[0-9a-f]{16}",save_name) and not list(folder.rglob(save_name+".*")),
+        require(re.fullmatch("HLEGraph[0-9a-f]{16}",save_name) and not list(folder.rglob(save_name+"*")),
                 "Expected a new disposable save")
         saves = folder/save_name
         settings = settings.replace("sIntroSequence=",f"sLocalSavePath={save_name}\\\nsIntroSequence=")
@@ -56,8 +56,8 @@ bSaveOnPause=0
         if ini.exists() and ini.read_bytes() == settings:
             ini.unlink()
         if created and saves.is_dir() and not saves.is_symlink():
-            for path in saves.glob(save_name+".*"):
-                if path.suffix.lower() in (".skse",".ess"):
+            for path in saves.glob(save_name+"*"):
+                if path.stem in (save_name,save_name+"Private") and path.suffix.lower() in (".skse",".ess"):
                     path.unlink()
             if not any(saves.iterdir()):
                 saves.rmdir()

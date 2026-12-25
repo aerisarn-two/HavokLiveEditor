@@ -209,6 +209,14 @@ Apri **New Attack2 action**. Mantieni `HLE_Attack2` o copia un nome e premi **Pa
 | Nested state + hit event | Lo stato 2 usa la stessa clip ed emette `<nome>_Hit` al momento di HitFrame |
 | Referenced state + hit event | Lo stesso ramo in un file separato, `HLEProbe.hkx` |
 
+**Try branch once** prova il ramo sul solo cavallo selezionato. Usa un cavallo originale fermo e senza cavaliere. L’editor usa file temporanei ed eventi di prova, poi ripristina il grafo originale alla fine dell’attacco e della transizione. Se il cavallo rimane impegnato prima della prova la richiesta scade. I nuovi nomi degli eventi entrano in uso con il salvataggio condiviso.
+
+Controlla **Original graph restored** e l’esito della verifica dell’attacco. F6, F10 ed End attendono il ripristino del grafo a riposo. Se carichi una partita durante la prova, riapri F10 e seleziona di nuovo l’attore.
+
+![Il ramo temporaneo sul cavallo FF000808 esegue Attack2 sullo slot 1](../screenshots/creature-guide/branch2.png)
+
+![Lo stesso cavallo di nuovo sul grafo originale, con HitFrame e il marcatore verificati](../screenshots/creature-guide/branch-back2.png)
+
 **Save shared behavior** scrive `meshes\actors\horse\behaviors\HorseBehavior.hkx` e, per l’ultima opzione, crea il file secondario nella stessa cartella. Riavvia Skyrim, riapri Behavior e premi **Replay HLE_Attack2** (o il nome scelto). Cerca l’evento del colpo in **Signals**. Una mod o uno script può richiedere la nuova azione. Le scelte di attacco dell’IA restano quelle di prima. Con **Restore last save** ripristini insieme i due file.
 
 ![Dopo il riavvio HLE_Attack2 entra nello stato annidato 2 e avvia Attack2 sul binding 1](../screenshots/creature-guide/graph-hit.png)

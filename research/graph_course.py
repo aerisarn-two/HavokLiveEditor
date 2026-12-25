@@ -48,7 +48,27 @@ def trace_course(va,command,pointer,session):
     raise RuntimeError("Missed end of graph course")
 
 
-def verify_course(data,*,angled=False):
+def check_braking(d,frames,actor,first):
+    probes = [s for s in d["signals"] if s["actor"]==actor and s["kind"]=="braking"]
+    require(len(probes)==1 and first is not None,"Missing non-forward channel probe")
+    probe, = probes
+    requested = next(f for f in frames if f["draw"]==first[0])
+    latest = next(f for f in reversed(frames) if f["order"]<probe["order"])
+    require(probe["key"]==requested["step"] and probe["clone"]==requested["graph"]==latest["graph"]
+            and probe["owner"]==latest["owner"] and requested["order"]<probe["order"]
+            and 0<=probe["draw"]-requested["draw"]<=2 and 0<=latest["step"]-requested["step"]<=1,
+            "Late or unrelated braking probe")
+    require(probe["name"]=="Direction" and probe["before"]==probe["after"]==latest["words"][45]
+            and probe["phase"]==first[1] and .001<variables(d,latest)["Direction"]<.999,
+            "Direction channel missed the non-forward interval")
+    i = frames.index(requested)
+    require(0<i<len(frames)-1 and
+            variables(d,frames[i-1])["Speed"]>variables(d,requested)["Speed"]>
+            variables(d,frames[i+1])["Speed"]>0,"Direction probe outside braking")
+    return (requested["draw"],probe["draw"],latest["step"]-requested["step"],probe["phase"])
+
+
+def verify_course(data,*,angled=False,brake=False):
     from graph_trace import STOCK, REVISION, ISOLATED_HASHES
     d = data["debug"]
     first,peer = d["actors"]
@@ -75,7 +95,10 @@ def verify_course(data,*,angled=False):
             for e,r in zip(ends,changes[1:])),"Wrong retirement boundary")
     require(not any(s["kind"]=="migration" for s in d["signals"]),"Unexpected variable transfer")
     require(all(changes[1]["draw"]<p["draw"]<changes[2]["draw"] and 1<=p["draw"]-request<=2
-                for p,request in zip(d["paths"],(320,410))),"Unexpected path request time")
+                for p,request in zip(d["paths"],(320,475 if brake else 410))),"Unexpected path request time")
+    if brake:
+        require(all(math.dist(p["startXY"],(-1710,1327))<.1 for p in d["paths"]),
+                "Mismatched braking origins")
     samples = {r["seq"]:r for r in data["queries"]+data["graphOnly"]}
     require(len(samples)==len(data["queries"])+len(data["graphOnly"]),"Duplicate motion sample")
     index = sources(d)
@@ -143,6 +166,9 @@ def verify_course(data,*,angled=False):
                     require(frame["words"][int(r["phase"])]==(r["after"] & 0xffffffff),
                             "Channel disagrees with graph frame")
         result = measure(d,actor,groups[1],samples,index,observed,angled=angled)
+        if brake:
+            result["probe"] = check_braking(d,groups[1],actor,result["firstOffAxis"])
+            require(result["firstBlended"],"Braking input did not reach the blend")
         active = {f["seq"]:f for f in groups[1]}
         receipts = []
         for tag in data["tags"]:
@@ -229,5 +255,6 @@ def measure(debug,actor,frames,samples,index,audits,*,angled=False):
                       turns=sum(v["TurnDelta"]!=0 and v["Speed"]>0 for v in states),
                       directionRange=(min(v for _,v in headings),max(v for _,v in headings)),
                       offAxis=len(off_axis),firstOffAxis=next(iter(off_axis),None),
-                      offAxisBlends=sum(draw in blended for draw,_ in off_axis))
+                       offAxisBlends=sum(draw in blended for draw,_ in off_axis),
+                       firstBlended=bool(off_axis and off_axis[0][0] in blended))
     return result

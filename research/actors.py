@@ -208,7 +208,7 @@ def capture(args, name, writer=None, cold=False, *, gait=None, rigs=None, animat
     inventory = {}
     creatures = args.creatures or args.project
     cell = "QASmoke" if creatures else "WhiterunBanneredMare"
-    save_name = "HLEGraph"+uuid4().hex[:16] if graph and graph.smoke=="world" else None
+    save_name = "HLEGraph"+uuid4().hex[:16] if graph and graph.smoke in ("world","cross-save") else None
     with sandbox() as session, test_cell(loose=bool(writer or animation), cell=cell,
                                           gait=bool(gait or animation),save_name=save_name,
                                           fixed_step=bool((reload and args.reload_smoke=="event") or
@@ -505,7 +505,7 @@ if __name__ == "__main__":
     parser.add_argument("--combat", action="store_true", help="use a deer target for the SetData inspector")
     tests = parser.add_mutually_exclusive_group()
     tests.add_argument("--inspect-graph", action="store_true", help="inspect live nodes for --project")
-    tests.add_argument("--graph-smoke", choices=("horse","bear","step","lifetime","transition","branch","branch-private","reference","reference-private","replace","private","stage","swap","sync","blend","course","angle","slots","slots-stock","rebind","camera","world","mount"),
+    tests.add_argument("--graph-smoke", choices=("horse","bear","step","lifetime","transition","branch","branch-private","reference","reference-private","replace","private","stage","swap","sync","blend","course","angle","brake","slots","slots-stock","rebind","camera","world","cross-save","mount"),
                        help="trace paired Attack2 transitions, horse graph recreation or a new HKX edge")
     tests.add_argument("--reload-smoke", choices=("pose","duration","event","motion"),
                        help="verify one HKX change, save and cold-load in disposable Data")

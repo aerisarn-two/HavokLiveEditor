@@ -15,6 +15,20 @@ snapshots. The stock horse also has clock controls and a private one-shot
 transition. See the [standard SKSE guide](manual.md) for shared saves.
 The released v0.2.0 predates this tool.
 
+### In-process structural preview
+
+The worker builds the requested topology from the selected stock horse,
+walks the private project again, checks each slot and holds the staged
+files for the preview. Switches are requested on the game thread. The
+selected stock token must still belong to the actor. A quiet manager is
+required both ways. The input and hit marker use private test slots 132
+and 46, while **Save shared behavior** creates new names for cold loading.
+The preview never overwrites the active project, character or behavior.
+At exit the renderer closes callback admission and holds the file lease
+until the game thread finishes with the clone. A surviving private clone
+must pass the same quiet-state checks before restoration. Deactivation
+invalidates its identity even when graph recording is off.
+
 ## Laboratory launcher
 
 Use the development launcher to place a controlled pair, retain a capture
@@ -140,11 +154,13 @@ python3 HavokLiveEditor/research/actors.py --graph-smoke sync --screenshot
 python3 HavokLiveEditor/research/actors.py --graph-smoke blend --screenshot
 python3 HavokLiveEditor/research/actors.py --graph-smoke course --screenshot
 python3 HavokLiveEditor/research/actors.py --graph-smoke angle --screenshot
+python3 HavokLiveEditor/research/actors.py --graph-smoke brake --screenshot
 python3 HavokLiveEditor/research/actors.py --graph-smoke slots --screenshot
 python3 HavokLiveEditor/research/actors.py --graph-smoke slots-stock --screenshot
 python3 HavokLiveEditor/research/actors.py --graph-smoke rebind --screenshot
 python3 HavokLiveEditor/research/actors.py --graph-smoke camera --screenshot
 python3 HavokLiveEditor/research/actors.py --graph-smoke world --screenshot
+python3 HavokLiveEditor/research/actors.py --graph-smoke cross-save --screenshot
 python3 HavokLiveEditor/research/actors.py --graph-smoke mount --screenshot
 python3 HavokLiveEditor/research/actors.py --graph-smoke bear --offline
 python3 -m unittest discover -s HavokLiveEditor/research -p 'test_graph_trace.py'
@@ -175,6 +191,9 @@ The structural tests run in temporary Data:
   message order and the end of the original trace. The private root can
   survive the load. Compare Attack2 bindings before and after the explicit
   idle rebuild (0/1 → 1/1). Only the disposable lab driver does this.
+- `cross-save` saves the same pair first on stock, then on the private
+  graph. Load the earlier stock save. Check the names at the actual save
+  and load calls as well as runtime graph ownership after the load.
 - `mount` activates the private horse twice with the player. Match the
   same scene across the horse and both player graphs. In `paired` signals,
   `key` is the graph generation, `clone` identifies the scene, `before`
@@ -246,6 +265,11 @@ The structural tests run in temporary Data:
   `travel` sums horizontal distances only between adjacent active locomotion
   frames. Keep both `graph-course.json` and `graph-course.jsonl` for replay.
   The paths have different lengths; do not use their totals as a speed ratio.
+- `brake` repeats the diagonal request with both horses starting at the same
+  measured XY. The control is repositioned before its path request. On the
+  first non-forward sample queue a game-thread read of channel 207557 and
+  the holder's REAL `Direction`. Compare to the last published graph word
+  before the read and check the blend on the following update.
 - `angle` places each target diagonally ahead just before requesting the path.
   Keep `graph-angle.json` and `graph-angle.jsonl`. Compare the debugger's
   `startXY` and `targetXY` with the actual `deltaXY` from active steps.

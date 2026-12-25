@@ -12,7 +12,9 @@ namespace graphtrace {
     constexpr uint32_t stageGraph=7, swapGraph=8, syncGraph=9, courseGraph=10, blendGraph=11, angleGraph=12;
     constexpr uint32_t cameraGraph=13, worldGraph=14, mountGraph=15, branchGraph=16;
     constexpr uint32_t referenceGraph=17;
-    constexpr bool isCourse(uint32_t mode) { return mode==courseGraph || mode==angleGraph; }
+    constexpr uint32_t crossSave=18, brakeGraph=19;
+    constexpr bool isWorld(uint32_t mode) { return mode==worldGraph || mode==crossSave; }
+    constexpr bool isCourse(uint32_t mode) { return mode==courseGraph || mode==angleGraph || mode==brakeGraph; }
     constexpr bool transfersBlend(uint32_t mode) { return mode==syncGraph || mode==blendGraph; }
     constexpr uint32_t discardAt=200, installAt=270, restoreAt=500, idleWindow=40;
     constexpr uint32_t courseRestore=945;
@@ -29,7 +31,7 @@ namespace graphtrace {
     };
     enum : uint32_t { event=1, condition, blend, control, tracepoint, retirement, revision,
                       variableLink, eventLink, channelLink, cacheLink, propertyLink, migration, auditHeader,
-                      actorRead, cacheAfter, vectorRead, world, paired, mount };
+                      actorRead, cacheAfter, vectorRead, world, paired, mount, braking };
     struct Signal {
         uint32_t ready, actor, draw, kind, owner, clone;
         int key, before, after;
@@ -45,6 +47,10 @@ namespace graphtrace {
     bool install(Capture&,uint32_t& draws,bool dormant=false);
     bool open(uint32_t form);
     void clearHistory();
+    void updatePreview();
+    bool previewBusy();
+    bool recoverPreview();
+    void receipt(uint32_t slot,const char* tag);
     float timestep(const RE::hkbBehaviorGraph&,uint32_t graph,float dt);
     void target(uint32_t form);
     uint32_t watchedClip(uint32_t graph,uint32_t fallback);

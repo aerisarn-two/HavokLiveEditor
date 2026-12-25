@@ -464,6 +464,15 @@ class GraphBoundaryTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError,"failed load"):
             report(data,"world")
 
+    def test_cross_save_requires_earlier_target(self):
+        data = self.capture("cross-save")
+        rows = data["debug"]["lifetime"]
+        first,second = [r for r in rows if r["id"]==35727]
+        self.assertNotEqual(first["save"],second["save"])
+        next(r for r in rows if r["id"]==35728)["save"] = second["save"]
+        with self.assertRaisesRegex(RuntimeError,"earlier stock save"):
+            report(data,"cross-save")
+
     def test_failed_restore(self):
         data = self.capture("world")
         next(s for s in data["debug"]["signals"] if s["name"]=="Restore stock graph")["after"] = 0
@@ -770,6 +779,27 @@ class GraphAngleTest(CourseCapture):
                 omit.add((m["graph"],m["step"]+1))
         with self.assertRaisesRegex(RuntimeError,"No non-forward sample consumed"):
             report(self.data,"angle")
+
+
+class GraphBrakeTest(CourseCapture):
+    mode = "brake"
+
+    def test_control_starts_elsewhere(self):
+        self.debug["paths"][1]["startXY"][0] += 1
+        with self.assertRaisesRegex(RuntimeError,"Mismatched braking origins"):
+            report(self.data,"brake")
+
+    def test_channel_from_wrong_step(self):
+        probe = next(r for r in self.debug["signals"] if r["kind"]=="braking")
+        probe["key"] += 1
+        with self.assertRaisesRegex(RuntimeError,"unrelated braking probe"):
+            report(self.data,"brake")
+
+    def test_getter_disagrees(self):
+        probe = next(r for r in self.debug["signals"] if r["kind"]=="braking")
+        probe["after"] = 0
+        with self.assertRaisesRegex(RuntimeError,"Direction channel missed"):
+            report(self.data,"brake")
 
 
 class PrivateTransitionTest(unittest.TestCase):

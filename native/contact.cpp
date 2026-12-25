@@ -8,6 +8,7 @@
 #include <RE/N/NiNode.h>
 #include <RE/P/PlayerControls.h>
 #include "contact.h"
+#include "graph.h"
 
 #include "capture_gate.h"
 namespace contact {
@@ -112,6 +113,7 @@ namespace {
                 auto& tag = capture->tags[index];
                 tag.slot = slot;
                 strncpy_s(tag.tag, e->tag.c_str(), _TRUNCATE);
+                graphtrace::receipt(slot,tag.tag);
                 atomic_ref(tag.ready).store(1);
             }
         }

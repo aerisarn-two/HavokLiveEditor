@@ -904,6 +904,10 @@ bool actors(const Snapshot& s)
         if (cursor.matches(s.actors[i])) { index = i; found = true; }
         if (pin.matches(s.actors[i])) pinned = &s.actors[i];
     }
+    // Both swaps retire the selected graph. The file worker may already
+    // have finished cleanup when the first restored sample arrives.
+    if (!found && opened && animation::editor.trial==graphtrace::trial &&
+        desktop::editing() && cursor.form==desktop::selected()) autoOpen=true;
     if (!found) opened = false;
     if (autoOpen && desktop::editing()) {
         for (unsigned i=0;i<s.count;++i) {

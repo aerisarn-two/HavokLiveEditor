@@ -24,7 +24,7 @@ int wmain(int argc,wchar_t** argv)
     fs::create_directory(data);
     fs::copy_file(argv[1],data/"Skyrim - Animations.bsa");
     int step=0;
-    for (int mode : {1,5,2,5,2,5,3,5,4,6,5,6,5,6,6,5}) {
+    for (int mode : {1,5,2,5,2,5,3,5,4,6,5,6,5,6,6,5,6,6}) {
         auto folder=root/to_string(++step);
         fs::create_directory(folder);
         constexpr size_t graph=control+688;
@@ -123,8 +123,39 @@ int wmain(int argc,wchar_t** argv)
             unsigned count=0;
             f.read(reinterpret_cast<char*>(&count),4);
             if (!f || count!=(step==15 ? 2 : 1) || word(graph+4)!=(step!=15)) exit(20);
-            if (step!=15) {
+            if (step>=17) {
+                word(graph+8)=2;
+                word(graph)=5;
+                wait(graph,6);
+                if (step==18) word(graph)=7;
+                word(done)=1;
+                if (step==18) {
+                    Sleep(100);
+                    if (word(graph)!=7 || !fs::exists(child)) exit(28);
+                    word(graph)=8;
+                }
+                wait(graph,1);
+                for (auto& f:fs::recursive_directory_iterator(data/"meshes")) if (f.is_regular_file()) exit(29);
+            } else if (step!=15) {
                 word(graph+8)=(step-10)/2;
+                if (step==10) {
+                    auto clip=dir.parent_path()/"animations/attack2.hkx";
+                    fs::create_directories(clip.parent_path());
+                    ofstream(clip)<<"external";
+                    word(graph)=5;
+                    wait(graph,4);
+                    if (fs::exists(dir/"hle01behavior.hkx") || fs::exists(entry) || fs::file_size(clip)!=8) exit(26);
+                    fs::remove(clip);
+                }
+                word(graph)=5;
+                wait(graph,6);
+                if (!fs::exists(dir/"hle01behavior.hkx") || !fs::exists(dir.parent_path()/"hle01project.hkx") ||
+                    !fs::exists(dir.parent_path()/"characters/hle01.hkx") ||
+                    fs::exists(child)!=(step==14) || fs::exists(entry)) exit(24);
+                word(graph)=7;
+                word(graph)=8;
+                wait(graph,1);
+                for (auto& f:fs::recursive_directory_iterator(data/"meshes")) if (f.is_regular_file()) exit(25);
                 strcpy_s(p+graph+12,64,"HitFrame");
                 word(graph)=2;
                 wait(graph,4);
