@@ -1,0 +1,8 @@
+{
+  "name": "hle-manual",
+  "private": true,
+  "dependencies": {
+    "markdown-it": "14.1.1",
+    "puppeteer-core": "24.23.0"
+  }
+}

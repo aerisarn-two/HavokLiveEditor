@@ -5,3 +5,5 @@ __pycache__/
 /dist/
 /.venv/
 /vcpkg_installed/
+/docs/node_modules/
+/aot/
