@@ -197,6 +197,8 @@ Keep the original export as a template. Save an edited **Skyrim SE interleaved (
 
 Return to Skyrim and play the clip again. **Revision** shows a validated file. **Waiting for matching clip sample** means the actor has not used it yet. Look for **Preview** on the target, then toggle **F8** and compare with **Original**. Another actor using that binding should remain on **Original**.
 
+You can switch between first and third person to check the pose from another angle. The preview stays on the selected horse.
+
 ## 8 · Check a replacement and save it
 
 The safest first edit is a small pose change with the original duration, track layout and events. Change timing only after that file plays correctly.

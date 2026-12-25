@@ -162,6 +162,8 @@ A **0,667 s** il baricentro del cavallo modificato è più alto di 7 unità: **1
 4. Conserva una copia dell’esportazione come modello. Salva l’animazione modificata in formato **HKX Skyrim SE interleaved non compresso** sul file osservato, oppure sostituiscilo con un file compatibile. Mantieni nome ed estensione. Lascia aperto il gioco. Per l’anteprima non scrivere in `Data`.
 5. Torna in Skyrim e riproduci la clip. **Revision** indica che il file ha superato i controlli. **Waiting for matching clip sample** significa che l’attore non l’ha ancora usato. Cerca **Preview** sul bersaglio e alterna con **F8** per il confronto con **Original**. L’altro attore deve continuare a usare l’originale.
 
+Puoi passare dalla prima alla terza persona e viceversa per controllare la posa da un’altra angolazione. L’anteprima resta sul cavallo selezionato.
+
 ## 8 · Verificare e salvare l’animazione
 
 Inizia con una piccola modifica alla posa, lasciando invariati durata, tracce ed eventi.

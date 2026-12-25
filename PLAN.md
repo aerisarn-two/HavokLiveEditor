@@ -17,8 +17,10 @@ PreLoadGame and the renderer cancels pending switches before reopening.
 Both loads passed with the fix: during Attack2 revision 1 and during catalog
 startup. The same references returned to stock poses after F10 → F6.
 The standard Release DLL restored MOVT on load and accepted a new preview.
-Next: repeat on native Windows across two different saves and test a change
-of camera view during preview. Structural graph migration is a separate test.
+[Switching camera views](research/README.md#switching-camera-views-during-live-hkx)
+also passed under WineDbg: first → third → first kept the +7 Z preview on
+the selected horse through both replays. F8 restored the original pose.
+Next: repeat load on native Windows across two different saves.
 
 **Primary goal: fine-tune creature projects in a running Skyrim session.**
 Select an actor to identify its project, see which movement source
@@ -256,8 +258,9 @@ Next: test a nonzero `Direction` on an angled course. Isolate `blendFast`
 from the private attack input before attributing the 1/3/1 draw lag to it.
 Check a non-stock character's binding order in a live loose profile before
 generalizing structural edits. Track the intermittent pose fault.
-Save/load, view switches, synchronized clips and general structural
-authoring remain open. Keep disable/enable confined to lifetime tests.
+Save/load and view switches during structural replacement, synchronized
+clips and general structural authoring remain open. Keep disable/enable
+confined to lifetime tests.
 
 Deferred calibration: resolve mixed-clip transitions, heading switching near zero and
 missing contact windows before extending the fitter to additional points.

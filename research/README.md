@@ -121,8 +121,7 @@ ran with 0x80000000 (closed, no readers). Player MOVT returned
 82.1425/352.766 → 78.0354/335.128 u/s before load and the original pair
 after F10. A second preview, undo, End and reopen passed. The debug
 sessions ended. All 81 research tests passed, as did the C++ check below
-under both GCC and MSVC. Next: test two different
-saves on native Windows and camera switching during a live preview.
+under both GCC and MSVC. Next: test two different saves on native Windows.
 
 The portable callback check covers overlapping reads, a load completed
 between presents during a tool switch, and NewGame during a history refresh:
@@ -131,6 +130,25 @@ between presents during a tool switch, and NewGame during a history refresh:
 c++ -std=c++20 HavokLiveEditor/research/test_capture.cpp -o build/havok-live/test-capture
 build/havok-live/test-capture
 ```
+
+### Switching camera views during Live HKX
+
+AE 1.7.104, 2026-12-25. Temporary two-horse Release fixture
+`fc69bc66a9c18eb59a4b7e9b8cd34bd7bcae7f27c23f440fd59c3a700bb52319`;
+`build/havok-live/inprocess-camera.log` SHA-256
+`91bea332a78c3b6ab2f7a327ab12c558f278c33c9228e90042644edf742d0813`.
+During Attack2 revision 1, WineDbg stopped at `SkyrimSE.exe.unpacked`
+`+0x8f8f40` (50796) and `+0x8f8de0` (50790), both via the fixture and
+`BSTaskPool::ProcessTasks` (`Hooks_Threads.cpp:31`). RCX matched camera
+400802 (`0x143245380`, vtable 214859). `currentState` at +0x28 matched
+slots 0 → 9 → 0 at +0xb8, checked after 90 draws per switch.
+
+FF000805 G16 retained the +7 Horse_COM Z edit; FF00080A G17 stayed stock.
+At 0.900 s during both switches, sample Z was 116.277 vs 109.277 and
+scene Z was 115.801 vs 108.801. At 0.66667 s before switching and on
+each F7 replay, sample Z was 110.554 vs 103.554. After F8 and replay both
+read revision 0, Z 103.554. End cleared the session; no loose override.
+This tests creature animation sampling, not player graph replacement.
 
 ## Standalone SKSE inspector
 
