@@ -53,6 +53,20 @@ preview revision; both scene nodes were at 110.389. Opening tools again and
 restoring the latest save returned state 5 and removed the loose override.
 The installed game directory was not a writer destination.
 
+The same process then returned to Actors and ran the 95% MOVT preview for
+2,600 more presents. Four updating graphs crossed the old 8,192-sample
+limit. The history counter went 5,868 → 524 across a refresh. At draw
+2,666 the controller still returned 78.4/335.1 u/s (walk/run) on the player
+control, and F8 restored 82.5/352.8 by draw 2,675. The refresh clears
+measurement slots only, when the hook readers are idle. Next: exercise
+loading a different save during preview on Windows.
+
+Separate F6 switching check on horse FF000801: SpeedData state 60 heading 0
+→ AnimationData → Attack sets, 216 / 214 / 212 graph samples respectively,
+without returning to the main menu. Attack sets matched archive
+`FullCharacter.txt` to loaded owner 0, Attack2, HitFrame 0.5667 s and travel
+126.81 units. There was no melee context during this switching check.
+
 ## Standalone SKSE inspector
 
 2026-12-25, Steam 1.7.104.0, SKSE 2.3.1 Debug under WineDbg, Address Library
