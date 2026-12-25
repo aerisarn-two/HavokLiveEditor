@@ -181,6 +181,8 @@ Open **Attack sets** near a creature engaged in melee. This editor changes **Mov
 
 Select a horse and choose **F6 → Live HKX → Attack2**. This swaps a clip for one actor while the game is running. Use an animation HKX, not a skeleton, behavior graph or entire project.
 
+Let the horse settle before comparing two attacks. The outgoing clip can still be blending after the actor returns to idle. Two branches can also play the same file: changing that file affects both branches when you save.
+
 **Mounting and dismounting are paired animations.** Each uses its own shared HKX with a combined rider and horse skeleton. The single-actor workflow below does not support these files.
 
 ![A live animation sample on the selected creature](../screenshots/creature-guide/live.png)

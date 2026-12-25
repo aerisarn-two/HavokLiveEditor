@@ -77,6 +77,10 @@ def check_ledger():
     for table, index, function in SLOTS:
         require(pe.qword(pe.image_base + rvas[table] + 8 * index) == pe.image_base + rvas[function],
                 f"Unexpected function in {table} slot {index}")
+    lookup = pe.image_base + rvas[63948]
+    recursive = pe.va2off(lookup + 0x10b)
+    require(pe.d[recursive:recursive+5]==bytes.fromhex("e8 f0 fe ff ff"),
+            "Unexpected nested behavior lookup call")
     tables = sum(row["kind"] == "vtable" for row in rows)
     print(f"Verified {len(rows)} AE IDs, {tables} RTTI tables and {len(SLOTS)} dispatch slots")
     return rvas

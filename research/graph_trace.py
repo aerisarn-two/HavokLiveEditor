@@ -21,10 +21,19 @@ CHARACTER = "meshes/actors/horse/characters/horse.hkx"
 STOCK_CHARACTER = "84ee4e18a008baffcd5bb03504d6ac9e93a8d4b4195a71c65e6077200e4bb34c"
 SLOTS = "d40ea3d290aedea4017ab0f9c415ec36e247dfd523d62404c8d0859ada1e1913"
 FIXTURE = "93821dbb6b2132c92c351cd127c8ab81fcc6986e95063a721c243e14d5e62246"
+BRANCH = "7af44d4495cf3120818194c34a347b28f2b1439fc3d0996b44cb94ab9082fc1e"
+PROBE_EVENT = "cannedTurnStrafeLeft90"
+PROBE_FILE = "meshes/actors/horse/behaviors/hleprobe.hkx"
+REFERENCE = {
+    HORSE:"62a2b41af91ad0cc8d852fc1517ee27c43b595853801418b1da73b6ff1eff2c9",
+    PROBE_FILE:"34e332b53e346a4e6370f0b09d9760e9430722dc600e78ee2fc3d8d15e9e52bc",
+}
+COLD = {"transition":FIXTURE,"branch":BRANCH,"reference":REFERENCE[HORSE]}
 LIFETIME = ("lifetime","replace")
 COURSES = ("course","angle")
 REBIND = ("rebind","camera","world")
-ISOLATED = ("stage","swap","sync","blend","mount",*REBIND,*COURSES)
+PROBED = ("branch-private","reference-private")
+ISOLATED = ("stage","swap","sync","blend","mount",*PROBED,*REBIND,*COURSES)
 REVISION = "b18dd66911cf65396bc9851e8f8ff877a9f2977921770295ea0ed6b3263e390d"
 PRIVATE = HORSE.replace("horsebehavior","hle01behavior")
 ISOLATED_HASHES = {
@@ -33,6 +42,13 @@ ISOLATED_HASHES = {
     PRIVATE:REVISION,
 }
 PRIVATE_CHARACTER = "meshes/actors/horse/characters/hle01.hkx"
+BRANCH_HASHES = ISOLATED_HASHES | {
+    PRIVATE:"59746c4ca366d9f63e1e9b4483c0fb4d6751f37261d85b57a0525d70a1dd9c0b"
+}
+REFERENCE_HASHES = ISOLATED_HASHES | {
+    PRIVATE:"902b1ed54d63ddbfb93b0ae087ec417872230088061bd3c45fae69e10deb3579",
+    PROBE_FILE:"c72fc17436db90f86374413944a021db661dcf6f50bd6d14794b89bbd2cd59c4",
+}
 REORDERED_HASHES = ISOLATED_HASHES | {
     PRIVATE_CHARACTER:"9f8fd931971449fda2e303af3876907d102b08babdcb2ecd57b7d89cb823e4ea"
 }
@@ -76,7 +92,7 @@ def swap_slots(raw):
     return raw[:p]+b+raw[p+len(a):q]+a+raw[q+len(b):]
 
 
-def isolated_assets():
+def isolated_assets(mode="swap"):
     root = "meshes/actors/horse/"
     files = {}
     for path,sha,old,new in (
@@ -87,8 +103,14 @@ def isolated_assets():
         raw = helper("--actor-hkx",root+path)
         require(digest(raw)==sha and raw.count(old+b"\0")==1 and len(old)==len(new),"Unexpected "+path)
         files[root+path.replace("horse","hle01")] = raw.replace(old+b"\0",new+b"\0")
-    files[PRIVATE] = helper("--graph-fixture","isolated")
-    require({k:digest(v) for k,v in files.items()}==ISOLATED_HASHES,"Unexpected isolated assets")
+    if mode=="reference-private":
+        files[PRIVATE] = helper("--graph-reference","root","isolated")
+        files[PROBE_FILE] = helper("--graph-reference","child","isolated")
+        hashes = REFERENCE_HASHES
+    else:
+        files[PRIVATE] = helper("--graph-fixture","branch-private" if mode=="branch-private" else "isolated")
+        hashes = BRANCH_HASHES if mode=="branch-private" else ISOLATED_HASHES
+    require({k:digest(v) for k,v in files.items()}==hashes,"Unexpected isolated assets")
     return files
 
 
@@ -181,13 +203,14 @@ class Graph:
                 with dest.open("xb") as out:
                     out.write(Path(self.loose[key]).read_bytes())
             require(digest(dest.read_bytes())==expected,"Project changed during staging: "+key)
-        modes = {None:0,"horse":1,"slots":1,"slots-stock":1,"bear":2,"step":3,"lifetime":4,"replace":4,"transition":5,"private":6,
-                 "stage":7,"swap":8,"rebind":8,"sync":9,"course":10,"blend":11,"angle":12,"camera":13,"world":14,"mount":15}
+        modes = {None:0,"horse":1,"slots":1,"slots-stock":1,"bear":2,"step":3,"lifetime":4,"replace":4,**dict.fromkeys(COLD,5),"private":6,
+                 "stage":7,"swap":8,"rebind":8,"sync":9,"course":10,"blend":11,"angle":12,"camera":13,"world":14,"mount":15,
+                 "branch-private":16,"reference-private":17}
         struct.pack_into("<I",session,GRAPH,modes[self.smoke])
         self.candidate = None
         if self.smoke in ISOLATED:
-            assets = isolated_assets()
-            self.assets = ISOLATED_HASHES
+            assets = isolated_assets(self.smoke)
+            self.assets = {k:digest(v) for k,v in assets.items()}
             if self.rebind:
                 check_slots(self.manifest,self.files[0],reordered=False)
                 assets[PRIVATE_CHARACTER] = swap_slots(assets[PRIVATE_CHARACTER])
@@ -200,7 +223,11 @@ class Graph:
                     file.write(raw)
             staged = project_index("meshes/actors/horse/hle01project.hkx",
                                    {key:str(GAME/"Data"/key) for key in assets})
-            candidate, = staged.pop("graphs")
+            candidate,*children = staged.pop("graphs")
+            require(len(children)==int(self.smoke=="reference-private"),"Unexpected dependency count")
+            if children:
+                self.private_manifest = staged
+                check_reference(staged,candidate,children[0],REFERENCE_HASHES)
             slots = self.manifest["slots"]
             if self.rebind:
                 check_slots(staged,candidate,reordered=True,private=True)
@@ -210,10 +237,11 @@ class Graph:
                     staged["rig"]==self.manifest["rig"] and
                     staged["hashes"][staged["rig"]]==self.manifest["hashes"][staged["rig"]],
                     "Revision changed character bindings")
-            require(candidate["hash"]==REVISION and all(candidate[k]==self.files[0][k]
+            require(candidate["hash"]==self.assets[PRIVATE] and all(candidate[k]==self.files[0][k]
                     for k in ("events","variables","eventFlags","properties")),
                     "Revision changed symbol layout")
             self.files.append(candidate)
+            self.files.extend(children)
             if self.smoke=="mount":
                 from graph_lifetime import paired_contract
                 require(paired_contract(self.files[0])==paired_contract(candidate),"Changed paired asset")
@@ -366,6 +394,17 @@ def transitions(trace,frames,signals):
                f'{labels.get(a,"?")} [{a}] -> {labels.get(b,"?")} [{b}]')
 
 
+def check_reference(manifest,root,child,hashes):
+    names = root["events"].copy()
+    names[0],names[46] = names[46],names[0]
+    ref, = [n for n in root["nodes"] if n["type"]=="hkbBehaviorReferenceGenerator"]
+    require(child["path"]==PROBE_FILE and child["hash"]==hashes[PROBE_FILE] and
+            manifest["references"]==[dict(path=root["path"],offset=ref["offset"],target=PROBE_FILE)],
+            "Unresolved nested reference")
+    require(child["events"]==names and all(child[k]==root[k] for k in ("variables","properties","eventFlags")),
+            "Missing child event remap")
+
+
 def analyze(data,actor,frames,signals,smoke):
     trace = data["debug"]
     index = sources(trace)
@@ -392,20 +431,25 @@ def analyze(data,actor,frames,signals,smoke):
     enter,leave = changes
     resolved = []
     entry = "attackStart_Attack2"
-    if smoke in ("swap","blend","rebind"):
+    probed = smoke in PROBED or (smoke in ("branch","reference") and actor==trace["actors"][0])
+    external = probed and smoke in ("reference","reference-private")
+    target_id = 2 if probed else 1
+    if smoke in ("swap","blend","rebind",*PROBED):
         if smoke!="blend":
             entry = "IdleChairSitting"
         added, = [e for e in machine["details"]["edges"] if e["id"]==132]
         stock, = [e for e in machine["details"]["edges"] if e["id"]==129]
-        require(file["hash"]==REVISION and added==stock | {"id":132},"Not the isolated transition")
-    if smoke=="transition" and actor==trace["actors"][0]:
+        expected = REFERENCE_HASHES if external else BRANCH_HASHES if probed else ISOLATED_HASHES
+        require(file["hash"]==expected[PRIVATE] and stock["nestedTo"]==1 and
+                added==stock | dict(id=132,nestedTo=target_id),"Not the isolated transition")
+    if smoke in COLD and actor==trace["actors"][0]:
         entry = "HLE_Attack2"
-        require(file["hash"]==FIXTURE and len(file["events"])==142 and
+        require(file["hash"]==COLD[smoke] and len(file["events"])==142 and
                 file["events"][141]==entry and file["events"][129]=="attackStart_Attack2",
                 "Unexpected event table after addition")
         added, = [e for e in machine["details"]["edges"] if e["id"]==141]
         stock, = [e for e in machine["details"]["edges"] if e["id"]==129]
-        require(added==stock | {"id":141} and added["from"]==0 and added["nestedTo"]==1,
+        require(added==stock | dict(id=141,nestedTo=target_id) and added["from"]==0 and stock["nestedTo"]==1,
                 "Added transition diverged from stock")
     for event,name in zip(changes,(entry,"returnToDefault")):
         before = max((f for f in frames if f["order"]<event["order"]),key=lambda f:f["order"])
@@ -463,7 +507,7 @@ def analyze(data,actor,frames,signals,smoke):
     # graph update. Keep its actual draw for the debugger join, but count
     # clip steps from the last idle frame on this generation.
     baseline = enter["draw"]
-    if smoke in ("stage","swap","blend","rebind",*SLOT_TRIALS):
+    if smoke in ("stage","swap","blend","rebind","branch","reference",*PROBED,*SLOT_TRIALS):
         idle = max((f for f in frames if f["order"]<enter["order"]),key=lambda f:f["order"])
         baseline = idle["draw"]
         require(0<=enter["draw"]-baseline<=1 and all(
@@ -472,12 +516,13 @@ def analyze(data,actor,frames,signals,smoke):
     redirected = smoke=="private"
     clip_name = "Attack1" if redirected else "Attack2"
     clip = one(active[len(active)//2],clip_name)
-    require(clip["kind"]==2 and index[clip["source"]][0] is file,"Unexpected attack owner")
+    clip_file = index[clip["source"]][0]
+    require(clip["kind"]==2 and (clip_file is file)!=external,"Unexpected attack owner")
     child = authored[states[attack]["generator"]]["details"]["child"]
     if smoke!="bear":
         nested = one(active[10],"Attack1Behavior")
-        require(index[nested["source"]][1]["offset"]==child and nested["value"]==int(not redirected) and
-                any(e["id"]==enter["key"] and e["nestedTo"]==1 for e in machine["details"]["edges"]),
+        require(index[nested["source"]][1]["offset"]==child and nested["value"]==(0 if redirected else target_id) and
+                any(e["id"]==enter["key"] and e["nestedTo"]==target_id for e in machine["details"]["edges"]),
                 "Wrong nested attack")
         if redirected:
             edges = [e for e in machine["details"]["edges"] if e["from"]==0]
@@ -485,6 +530,27 @@ def analyze(data,actor,frames,signals,smoke):
                     edges[4]["condition"]==-1 and edges[4]["flags"]==0x2100 and
                     edges[0]==edges[4] | dict(id=41,nestedTo=0),"Incompatible private edges")
         child, = [s["generator"] for s in authored[child]["details"]["states"] if s["id"]==nested["value"]]
+        if external:
+            ref = authored[child]
+            require(ref["type"]=="hkbBehaviorReferenceGenerator" and ref["name"]=="HLE_ProbeRef" and
+                    index[one(active[10],"HLE_ProbeRef")["source"]][1] is ref,
+                    "Unresolved nested reference")
+            check_reference(trace["privateManifest" if smoke in PROBED else "manifest"],file,clip_file,
+                            REFERENCE_HASHES if smoke in PROBED else REFERENCE)
+            authored = {n["offset"]:n for n in clip_file["nodes"]}
+            child = clip_file["root"]
+        if probed:
+            wrapper = authored[child]
+            modifier = authored[wrapper["details"]["modifier"]]
+            require(wrapper["type"]=="hkbModifierGenerator" and wrapper["name"]=="HLE_ProbeMG" and
+                    modifier["type"]=="BSEventEveryNEventsModifier" and modifier["name"]=="HLE_HitProbe" and
+                    modifier["details"]==dict(enabled=True,input=25,output=0 if external else 46,every=1,minimum=1,random=False)
+                    and file["events"][25]=="HitFrame" and file["events"][46]==PROBE_EVENT,
+                    "Wrong nested event probe")
+            child = wrapper["details"]["child"]
+            require(all(one(f,"Attack1Behavior")["value"]==2 and
+                        all(index[one(f,n["name"])["source"]][1] is n for n in (wrapper,modifier))
+                        for f in active),"Inactive nested modifier")
         expected_slot = 0 if redirected or smoke in ("slots","rebind") else 1
         require(clip["value"]==expected_slot and variables(trace,active[10])["IsAttacking"] and
                 not variables(trace,frames[-1])["IsAttacking"],"Attack activity mismatch")
@@ -595,7 +661,8 @@ def report(data,smoke):
         return check_mount(data)
     if smoke in ISOLATED:
         from graph_lifetime import isolated_report
-        results = isolated_report(data,smoke!="stage",stock_input=smoke=="blend",rebind=smoke in REBIND)
+        results = isolated_report(data,smoke!="stage",stock_input=smoke=="blend",rebind=smoke in REBIND,
+                                  branch=smoke=="branch-private",reference=smoke=="reference-private")
         if smoke!="stage":
             from graph_sync import check_attack_onset, verify_sync
             transfer = smoke in ("sync","blend")
@@ -604,6 +671,8 @@ def report(data,smoke):
                 verify_sync(data,results)
             if smoke in REBIND:
                 check_slot_receipts(data,results)
+            if smoke in PROBED:
+                check_branch(data,results,1)
             if smoke=="camera":
                 from graph_lifetime import check_camera
                 check_camera(trace,results)
@@ -625,12 +694,49 @@ def report(data,smoke):
                 print(line)
     if smoke:
         a,b = results
-        require(a["actor"]!=b["actor"] and a["graph"]!=b["graph"] and a["template"]==b["template"] and
+        require(a["actor"]!=b["actor"] and a["graph"]!=b["graph"] and
+                (a["template"]!=b["template"])==(smoke=="reference") and
                 a["clone"]!=b["clone"] and b["edges"][0]["draw"]-a["edges"][0]["draw"]==(3 if smoke=="bear" else 30),
                 "Actor isolation or template sharing mismatch")
+    if smoke in ("branch","reference"):
+        check_branch(data,results,0)
     if smoke in SLOT_TRIALS:
         check_slot_receipts(data,results)
     return results
+
+
+def check_branch(data,results,edited):
+    check_slot_receipts(data,results)
+    d = data["debug"]
+    expected = results[edited]
+    frames = {f["seq"]:f for f in d["frames"]}
+    index = sources(d)
+    start = expected["baseline"]
+    leave = expected["edges"][1]
+    require(leave["draw"]==start+80 and leave["duration"]==.2 and leave["weights"]==12,
+            "Unexpected exit blend")
+    # State 0 is visible while the outgoing branch still contributes.
+    seen = []
+    for frame in frames.values():
+        nodes = [index[n["source"]][1]["name"] for n in frame["nodes"] if n["source"]]
+        if "HLE_ProbeMG" in nodes or "HLE_HitProbe" in nodes:
+            require(frame["actor"]==expected["actor"] and frame["graph"]==expected["graph"] and
+                    all(nodes.count(n)==1 for n in ("HLE_ProbeMG","HLE_HitProbe","Attack1Behavior","Attack2")),
+                    "Probe leaked or detached from child")
+            seen.append(frame["draw"]-start)
+    require(sorted(seen)==list(range(1,80+leave["weights"])),"Probe lifetime differs from outgoing blend")
+    tags = [t for t in data["tags"] if t["tag"].casefold()==PROBE_EVENT.casefold()]
+    require(len(tags)==1 and tags[0]["actor"]==expected["actor"] and
+            frames[tags[0]["seq"]]["graph"]==expected["graph"] and
+            frames[tags[0]["seq"]]["draw"]==start+34,
+            "Expected one probe receipt on the edited HitFrame")
+    sent = [s for s in d["signals"] if s["kind"]=="event" and s["name"]==PROBE_EVENT]
+    hit = [s for s in d["signals"] if s["kind"]=="event" and s["name"]=="HitFrame" and
+           s["actor"]==expected["actor"] and s["draw"]==start+34]
+    require(hit and sent and all(s["actor"]==expected["actor"] and s["draw"]==start+34 and
+            s["key"]==46 and s["order"]>max(h["order"] for h in hit) for s in sent),
+            "Probe did not follow HitFrame")
+    print(expected["actor"],"nested 2 → HitFrame →",PROBE_EVENT,"once at +34")
 
 
 def check_slot_receipts(data,results):
@@ -663,10 +769,18 @@ def trial(args,capture):
         base = graph_actor(args.actor_base,args.graph_plugin,args.project) if args.actor_base else None
         with TemporaryDirectory(dir=OUT) as temp:
             root = Path(temp)
-            if args.graph_smoke=="transition":
+            if args.graph_smoke in COLD:
                 target = root/"Data"/HORSE
                 target.parent.mkdir(parents=True)
-                target.write_bytes(fixture())
+                if args.graph_smoke=="reference":
+                    candidate = helper("--graph-reference","root")
+                    child = helper("--graph-reference","child")
+                    require(digest(child)==REFERENCE[PROBE_FILE],"Wrong referenced behavior")
+                    (root/"Data"/PROBE_FILE).write_bytes(child)
+                else:
+                    candidate = helper("--graph-fixture","branch") if args.graph_smoke=="branch" else fixture()
+                require(digest(candidate)==COLD[args.graph_smoke],"Wrong cold fixture")
+                target.write_bytes(candidate)
             if args.graph_smoke=="slots":
                 raw = helper("--actor-hkx",CHARACTER)
                 require(digest(raw)==STOCK_CHARACTER,"Unexpected stock character")
@@ -679,7 +793,7 @@ def trial(args,capture):
     data = json.loads((OUT/(name+".json")).read_text())
     if args.graph_smoke in COURSES:
         data["queries"] = [json.loads(line) for line in (OUT/(name+".jsonl")).read_text().splitlines()]
-    if args.graph_smoke in SLOT_TRIALS:
+    if args.graph_smoke in (*SLOT_TRIALS,"branch","reference"):
         samples = [json.loads(line) for line in (OUT/(name+".jsonl")).read_text().splitlines()]
         forms = {r["seq"]:r["form"] for r in samples+data["graphOnly"]}
         require(len(forms)==len(samples)+len(data["graphOnly"]) and

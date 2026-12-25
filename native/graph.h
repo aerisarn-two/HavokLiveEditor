@@ -10,7 +10,8 @@ namespace graphtrace {
     constexpr uint32_t transitionFixture=5;
     constexpr uint32_t privateEdge=6;
     constexpr uint32_t stageGraph=7, swapGraph=8, syncGraph=9, courseGraph=10, blendGraph=11, angleGraph=12;
-    constexpr uint32_t cameraGraph=13, worldGraph=14, mountGraph=15;
+    constexpr uint32_t cameraGraph=13, worldGraph=14, mountGraph=15, branchGraph=16;
+    constexpr uint32_t referenceGraph=17;
     constexpr bool isCourse(uint32_t mode) { return mode==courseGraph || mode==angleGraph; }
     constexpr bool transfersBlend(uint32_t mode) { return mode==syncGraph || mode==blendGraph; }
     constexpr uint32_t discardAt=200, installAt=270, restoreAt=500, idleWindow=40;

@@ -301,8 +301,15 @@ from native call sites and names supplied by records.
 mount and dismount each target 159 combined tracks from two actor roles.
 Keep this separate from single-rig edits.
 
-Next: cold-load an additional nested state and event modifier, then
-validate a larger private graph and its rollback. Reproduce braking on
+[Cold nested branch](research/README.md#nested-attack-probe-ae-17104):
+state 2 on A ran the event modifier at HitFrame, B stayed on state 1.
+The branch remains active in the outgoing blend for 11 more samples.
+`branch-private` DLL `fb3f38b3…` passed: A 177 → 179 → 177 static
+nodes, B uninterrupted, 480 live Attack2 control samples checked.
+[New referenced behavior](research/README.md#referenced-attack-probe-ae-17104):
+cold and private playback translated child #0 to root #46. Private
+G19 had 182 static nodes. Child maps released after discard and restore.
+Next: bring validated graph editing into the actor-first DLL. Reproduce braking on
 stock and private graphs on the same path,
 auditing the channel on the first non-forward sample of each run.
 Track the intermittent pose fault.

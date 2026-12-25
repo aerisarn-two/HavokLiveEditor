@@ -118,6 +118,10 @@ python3 HavokLiveEditor/research/actors.py --graph-smoke bear --screenshot
 python3 HavokLiveEditor/research/actors.py --graph-smoke step --screenshot
 python3 HavokLiveEditor/research/actors.py --graph-smoke lifetime
 python3 HavokLiveEditor/research/actors.py --graph-smoke transition --screenshot
+python3 HavokLiveEditor/research/actors.py --graph-smoke branch --screenshot
+python3 HavokLiveEditor/research/actors.py --graph-smoke branch-private --screenshot
+python3 HavokLiveEditor/research/actors.py --graph-smoke reference --screenshot
+python3 HavokLiveEditor/research/actors.py --graph-smoke reference-private --screenshot
 python3 HavokLiveEditor/research/actors.py --graph-smoke replace
 python3 HavokLiveEditor/research/actors.py --graph-smoke private --screenshot
 python3 HavokLiveEditor/research/actors.py --graph-smoke stage
@@ -179,6 +183,19 @@ The structural tests run in temporary Data:
 - `transition` cold-loads a new `HLE_Attack2` event and edge on the first
   horse's **shared project**. The first horse receives the new event and
   its peer receives the stock attack. Both must enter nested state 1.
+- `branch` adds nested state 2 and a modifier over the existing Attack2
+  child. The new input enters 2 on A; #129 still enters 1 on B. Match
+  the single probe receipt to A's HitFrame at +34, then follow the
+  outgoing nodes through the 0.20 s blend. Keep both JSON and JSONL.
+- `branch-private` uses the same branch on a new private path with
+  unchanged symbols. Require 177 → 179 → 177 static nodes on A and
+  177 throughout on B. The middle attack alone should emit the probe.
+  `cannedTurnStrafeLeft90` is a test tag, not a turn command here.
+- `reference` moves that branch into `Behaviors/HLEProbe.hkx`. Its local
+  #0 must reach the root as #46. `reference-private` repeats the test
+  across discard, install and rollback. Require a second loader lookup,
+  separate child maps and 182 static nodes on the installed graph. Check
+  child deactivation and subsequent map release, not just the root swap.
 - `replace` starts with a loose copy of the archived behavior. While
   the first horse is disabled it replaces that file with the same
   candidate used in `transition` and checks the rebuilt graph. On

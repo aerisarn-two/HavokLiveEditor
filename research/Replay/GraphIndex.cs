@@ -244,6 +244,11 @@ static class GraphIndex
                 })
             },
             hkbModifierGenerator g => new { child = Key(g.m_generator), modifier = Key(g.m_modifier) },
+            BSEventEveryNEventsModifier m => new {
+                enabled = m.m_enable, input = m.m_eventToCheckFor.m_id, output = m.m_eventToSend.m_id,
+                every = m.m_numberOfEventsBeforeSend, minimum = m.m_minimumNumberOfEventsBeforeSend,
+                random = m.m_randomizeNumberOfEvents
+            },
             BSiStateTaggingGenerator g => new { child = Key(g.m_pDefaultGenerator), tag = g.m_iStateToSetAs },
             _ => null
         };

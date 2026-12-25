@@ -16,8 +16,8 @@ if (args.Length < 2)
             "| --set-bytes | --set-file-index <source> <project> | --patch-set <source> " +
             "| --set-test-patch <source> <omit|split|hands|paired|moving> | --idle-template <source> <output> " +
             "| --hkx-pose <source> <output> | --reload-index <project> | --reload-inventory | --graph-index <actor root> " +
-            "| --graph-project <project HKX> [additional BSAs in load order ...] | --graph-actor <FormKey> [plugins ...] | --graph-fixture [isolated] " +
-            "| --paired-layout <animation> <driver rig> <partner rig>");
+            "| --graph-project <project HKX> [additional BSAs in load order ...] | --graph-actor <FormKey> [plugins ...] | --graph-fixture [isolated|branch|branch-private] " +
+            "| --paired-layout <animation> <driver rig> <partner rig> | --graph-reference <root|child> [isolated]");
     return 2;
 }
 
@@ -89,11 +89,16 @@ if (args is [_, "--paired-layout", var animationPath, var driverRig, var partner
     GraphIndex.Paired(animationPath, Read(animationPath), Read(driverRig), Read(partnerRig));
     return 0;
 }
-if (args is [_, "--graph-fixture"] or [_, "--graph-fixture","isolated"])
+if (args is [_, "--graph-fixture"] or [_, "--graph-fixture","isolated" or "branch" or "branch-private"]
+    or [_, "--graph-reference","root" or "child"] or [_, "--graph-reference","root" or "child","isolated"])
 {
     var horse = archive.Files.Single(f => f.Path.Replace('\\','/').Equals(
         "meshes/actors/horse/behaviors/horsebehavior.hkx", StringComparison.OrdinalIgnoreCase));
-    Console.OpenStandardOutput().Write(GraphFixture.AddTransition(horse.GetBytes(),args.Length==3));
+    var fixtureBytes = args[1]=="--graph-reference"
+        ? GraphFixture.Reference(horse.GetBytes(),args[2]=="child",args.Length==4)
+        : GraphFixture.AddTransition(horse.GetBytes(),args.Last() is "isolated" or "branch-private",
+                                     args.Last() is "branch" or "branch-private");
+    Console.OpenStandardOutput().Write(fixtureBytes);
     return 0;
 }
 if (args is [_, "--set-index" or "--set-bytes"] or [_, "--set-index" or "--set-fixture", "stock" or "omit" or "split" or "hands" or "paired" or "moving"])

@@ -220,11 +220,15 @@ namespace {
     {
         const auto old=stage.old;
         const auto g=wrapper->behaviorGraph, previous=old->behaviorGraph;
+        const auto count=[](unsigned file) {
+            if (file==2 && capture->smoke==referenceGraph) return 182;
+            return capture->smoke==branchGraph && file==2 ? 179 : 177;
+        };
         if (!g || g==previous || owner(g)!=stage.expected || g->isActive ||
             wrapper->characterInstance.behaviorGraph.get()!=g || !wrapper->projectDBData ||
             wrapper->projectDBData==old->projectDBData || field<int>(wrapper->projectDBData,0x168)!=4 ||
             g->rootGenerator.get()==previous->rootGenerator.get() || g->data.get()==previous->data.get() ||
-            g->numStaticNodes!=177 || previous->numStaticNodes!=177) return false;
+            g->numStaticNodes!=count(stage.expected) || previous->numStaticNodes!=count(3-stage.expected)) return false;
         for (auto offset:{0xb8,0xc8})
             if (!field<uintptr_t>(g,offset) || field<uintptr_t>(g,offset)==field<uintptr_t>(previous,offset)) return false;
         const auto& file=files[stage.expected];
@@ -426,7 +430,7 @@ namespace {
 
 bool install(Capture& data,uint32_t& counter)
 {
-    if (data.smoke>mountGraph || data.clock || data.count || data.dropped || !load()) return false;
+    if (data.smoke>referenceGraph || data.clock || data.count || data.dropped || !load()) return false;
     if (data.smoke>=lifetime && strcmp(animation::editor.project,"HorseProject")) return false;
     capture=&data;
     draws=&counter;
@@ -454,10 +458,18 @@ bool install(Capture& data,uint32_t& counter)
         sceneTable=REL::ID(205145).address();
         if (field<uintptr_t>(reinterpret_cast<void*>(pairedTable),4*8)!=REL::ID(63048).address()) return false;
         build=reinterpret_cast<Build>(REL::ID(63585).address());
-        if (files.size()!=3 || files[1].root!="HorseRootBehavior" || files[2].root!="HLE01RootBehavior" ||
+        const bool reference=data.smoke==referenceGraph;
+        if (files.size()!=(reference?4:3) || files[1].root!="HorseRootBehavior" || files[2].root!="HLE01RootBehavior" ||
             files[1].events!=files[2].events || files[1].vars!=files[2].vars || files[1].types!=files[2].types ||
             trampoline.free_size()<32 || *reinterpret_cast<const uint8_t*>(buildSite)!=0xe8 ||
             buildSite+5+field<int>(reinterpret_cast<void*>(buildSite),1)!=reinterpret_cast<uintptr_t>(build)) return false;
+        if (reference) {
+            auto names=files[2].events;
+            if (names.size()!=141 || names[46]!="cannedTurnStrafeLeft90" || names[0]!="moveStart") return false;
+            swap(names[0],names[46]);
+            if (files[3].root!="HLE_ProbeMG" || files[3].events!=names || files[3].vars!=files[2].vars ||
+                files[3].types!=files[2].types || files[3].offsets.size()!=4) return false;
+        }
     }
     if (data.smoke==privateEdge || (!data.smoke && clockAvailable)) {
         apply=reinterpret_cast<Apply>(REL::ID(59382).address());

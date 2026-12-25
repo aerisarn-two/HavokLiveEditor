@@ -10,7 +10,77 @@ static class GraphFixture
     static byte[] Write(GraphEditor editor) =>
         Util.WriteHKX(editor.File.Root,HKXHeader.SkyrimSE());
 
-    public static byte[] AddTransition(byte[] bytes, bool isolated=false)
+    public static byte[] Reference(byte[] bytes, bool child, bool isolated)
+    {
+        const string path = @"Behaviors\HLEProbe.hkx";
+        var baseline = AddTransition(bytes,isolated,true);
+        var graph = Read(baseline);
+        var wrapper = graph.Require<hkbModifierGenerator>("HLE_ProbeMG");
+        if (child)
+        {
+            graph.Graph.m_name = "HLEProbe";
+            graph.Graph.m_rootGenerator = wrapper;
+            // Only the probe emits this name. Move its slot in the child
+            // to prove translation at link time; leave clip triggers intact.
+            var names = graph.Strings.m_eventNames;
+            var flags = graph.Data.m_eventInfos;
+            (names[0],names[46]) = (names[46],names[0]);
+            (flags[0],flags[46]) = (flags[46],flags[0]);
+            graph.Require<BSEventEveryNEventsModifier>("HLE_HitProbe").m_eventToSend.m_id = 0;
+            var result = Write(graph);
+            var check = Read(result);
+            if (check.Graph.m_rootGenerator?.m_name!="HLE_ProbeMG" ||
+                check.EventName(0)!="cannedTurnStrafeLeft90" || check.EventName(46)!="moveStart" ||
+                check.Require<BSEventEveryNEventsModifier>("HLE_HitProbe").m_eventToSend.m_id!=0 ||
+                check.Require<hkbClipGenerator>("Attack2").m_triggers!.m_triggers.Single().m_event.m_id!=18 ||
+                !Write(check).AsSpan().SequenceEqual(result))
+                throw new InvalidDataException("Invalid referenced behavior");
+            return result;
+        }
+        var state = graph.Require<hkbStateMachine>("Attack1Behavior").m_states.Single(s=>s.m_stateId==2);
+        state.m_generator = new hkbBehaviorReferenceGenerator { m_name="HLE_ProbeRef",m_behaviorName=path };
+        var root = Write(graph);
+        var readback = Read(root);
+        var added = readback.Require<hkbStateMachine>("Attack1Behavior").m_states.Single(s=>s.m_stateId==2);
+        if (added.m_generator is not hkbBehaviorReferenceGenerator reference || reference.m_behaviorName!=path)
+            throw new InvalidDataException("Lost behavior reference");
+        wrapper.m_generator = readback.Require<hkbClipGenerator>("Attack2");
+        added.m_generator = wrapper;
+        if (!Write(readback).AsSpan().SequenceEqual(baseline))
+            throw new InvalidDataException("Reference rollback changed the nested branch");
+        return root;
+    }
+
+    static void AddBranch(GraphEditor edit)
+    {
+        var machine = edit.Require<hkbStateMachine>("Attack1Behavior");
+        var clip = edit.Require<hkbClipGenerator>("Attack2");
+        if (machine.m_states.Count!=2 || machine.m_startStateId!=0 ||
+            !ReferenceEquals(machine.m_states.Single(s=>s.m_stateId==1 && s.m_enable).m_generator,clip) ||
+            edit.EventIndex("HitFrame")!=25 || edit.EventIndex("cannedTurnStrafeLeft90")!=46)
+            throw new InvalidDataException("Unexpected nested machine or probe symbols");
+        // Reuse a dormant event in this stock fixture only. Keep the existing
+        // clip and its binding; never edit the generator shared by states 1/2.
+        var probe = edit.EveryN("HLE_HitProbe","HitFrame","cannedTurnStrafeLeft90",1,1,false);
+        edit.State(machine,"HLE_ProbedAttack",edit.Modified("HLE_ProbeMG",probe,clip),2);
+    }
+
+    static void CheckAndRemoveBranch(GraphEditor edit)
+    {
+        var machine = edit.Require<hkbStateMachine>("Attack1Behavior");
+        var state = machine.m_states.Last();
+        if (machine.m_states.Count!=3 || state.m_stateId!=2 || !state.m_enable ||
+            state.m_name!="HLE_ProbedAttack" || state.m_generator is not hkbModifierGenerator mg ||
+            mg.m_name!="HLE_ProbeMG" || !ReferenceEquals(mg.m_generator,machine.m_states.Single(s=>s.m_stateId==1).m_generator) ||
+            mg.m_modifier is not BSEventEveryNEventsModifier probe || !probe.m_enable || probe.m_name!="HLE_HitProbe" ||
+            probe.m_eventToCheckFor.m_id!=25 || probe.m_eventToSend.m_id!=46 ||
+            probe.m_numberOfEventsBeforeSend!=1 || probe.m_minimumNumberOfEventsBeforeSend!=1 ||
+            probe.m_randomizeNumberOfEvents)
+            throw new InvalidDataException("Lost nested branch or event probe on readback");
+        machine.m_states = machine.m_states.SkipLast(1).ToArray();
+    }
+
+    public static byte[] AddTransition(byte[] bytes, bool isolated=false, bool branch=false)
     {
         var source = new EventSources.Pack(bytes);
         if (source.Hash!="4c8bb97e7cff2bce9a19ceb78fa72193fa7a2afeaf88e2747e3c08371648fb2c")
@@ -28,7 +98,9 @@ static class GraphFixture
             original.m_transition?.m_name!="FastReset" || original.m_condition!=null || original.m_toNestedStateId!=1)
             throw new InvalidDataException("Unexpected source transition");
         if (isolated) edit.Require<hkbStateMachine>("HorseRootBehavior").m_name="HLE01RootBehavior";
-        edit.Transition(from,input,to,original.m_transition,toNestedStateId:1);
+        if (branch) AddBranch(edit);
+        int nested = branch ? 2 : 1;
+        edit.Transition(from,input,to,original.m_transition,toNestedStateId:nested);
         var candidate = Write(edit);
         var check = Read(candidate);
         var edges = check.Require<hkbStateMachine>("RootBehavior").m_states.Single(s=>s.m_stateId==0).m_transitions!;
@@ -36,10 +108,11 @@ static class GraphFixture
         var stock = edges.m_transitions.Single(t=>t.m_eventId==check.EventIndex("attackStart_Attack2"));
         int id = isolated ? 132 : next;
         if (check.EventIndex(input)!=id || check.Data.m_eventInfos.Count!=next+(isolated ? 0 : 1) ||
-            added.m_eventId!=id || added.m_toStateId!=21 || added.m_toNestedStateId!=1 ||
+            added.m_eventId!=id || added.m_toStateId!=21 || added.m_toNestedStateId!=nested ||
             added.m_flags!=stock.m_flags || added.m_condition!=null || !ReferenceEquals(added.m_transition,stock.m_transition))
             throw new InvalidDataException("Lost transition or binding on readback");
         edges.m_transitions = edges.m_transitions.SkipLast(1).ToArray();
+        if (branch) CheckAndRemoveBranch(check);
         if (isolated) check.Require<hkbStateMachine>("HLE01RootBehavior").m_name="HorseRootBehavior";
         else
         {

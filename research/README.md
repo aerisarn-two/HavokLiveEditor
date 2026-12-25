@@ -2803,6 +2803,68 @@ inspect fallback parents for extras. This is not a trace of engine parenting.
 The three live synchronized generators represent two actors and one shared
 animation per action. Keep combined clips outside single-rig replacement.
 
+### Nested attack probe (AE 1.7.104)
+
+`--graph-smoke branch`, mode 5, cold loose HorseBehavior SHA-256
+`7af44d4495cf3120818194c34a347b28f2b1439fc3d0996b44cb94ab9082fc1e`.
+Replay `1645af1b…`, DLL `c3a88635…`, `graph-branch.json`
+`438e99cca45b8633f3ca30b238b36fc40cd7cea9e468a8e78e885aa562f08145`.
+`GraphFixture` adds an edge with the original FastReset effect, nested
+state 2 in `Attack1Behavior`, modifier generator and deterministic
+`BSEventEveryNEventsModifier` over the same Attack2 generator as state 1.
+Read back and remove all additions, comparing to the reserialized baseline.
+Only this disposable stock fixture repurposes `cannedTurnStrafeLeft90`
+(#46, no stock edge or response) to measure emission without changing
+the private symbol layout.
+
+FF000800 G17 input #141, FF00080D G18 #129, shared clip template,
+distinct clones, 80 control samples each on slot 1. Draw 82: HitFrame
+#25 dispatch orders 305–308, #46 orders 309–312, one actor receipt each.
+B received only the ordinary hit at 112. First verifier incorrectly
+required the modifier to disappear at `returnToDefault` (128).
+Root state 0 coexisted with nested state 2 and its child through 139;
+both new nodes were gone at 140. Replay now checks all 91 active samples
+against the 0.20 s outgoing blend and rejects leakage onto B.
+
+`--graph-smoke branch-private` mode 16, private behavior
+`59746c4ca366d9f63e1e9b4483c0fb4d6751f37261d85b57a0525d70a1dd9c0b`,
+DLL `fb3f38b3c4e767aafaace8e8432d9566c1b182c18a3c9b64513489009d2c5c0a`,
+same Replay. JSON `0d01941ba08e4ac6d84fa638bd6951ff4f86293c3b0c1fdb501529440ea9c2a3`.
+FF000804 G17 → G19 → G20; FF000807 G18 uninterrupted. WineDbg saw
+179 static nodes on the rejected clone at 202 and the installed clone at
+271, then 177 on restoration at 501. Source released at 510. At 341
+38048 received `idleChairSitting` (#132); one probe receipt on A at 374
+after HitFrame. All six Attack2 controls stayed on binding 1 for 80
+steps each; no echo of #132. Live and offline checks passed.
+
+### Referenced attack probe (AE 1.7.104)
+
+Replay `7f6f60cb2f4e38ebcbef804f51bf37ad580307c6d402211994cfeb0de536bc03`.
+`--graph-smoke reference` (cold, DLL `fb3f38b3…`), JSON
+`2b51bbb0a3d220893067f8bc2ee079bad67be66727f7330e121b42c18140fb7f`.
+`HLE_ProbeRef` points to `Behaviors\HLEProbe.hkx`, rooted at
+`HLE_ProbeMG`. Swap names and flags 0/46 on the child and remap the
+modifier's output only. `HitFrame` remains #25. FF00080B G17 activated
+the child; FF000810 G18 used the root clip. Distinct templates, same
+binding 1, one probe receipt on A at +34. The original character slots
+and animation caches were used.
+
+`--graph-smoke reference-private` mode 17, DLL
+`7ff57f73c82c0f6f950a6785d58701db78f2774d34202a2bfcaab4931510c28e`,
+JSON `5eb7a283de21f4df5d8fd34cf89fc91514bf722896f4ebb44531ae48ee1942b0`.
+Private root `902b1ed5…`, child `c72fc174…`. FF000803 G17 → G19
+→ G20, FF000805 uninterrupted G18. First verifier assumed one 63948
+lookup. WineDbg found a second call returning to `+be5c20`; raw
+`+be5c1b e8 f0 fe ff ff` calls 63948 recursively. Five resources,
+separate child event and variable maps, 182 linked static nodes.
+Discard at 202, both sources released at 214. Install at 272,
+58328 activated the child at 341. Root machines saw #46 at 374
+from the child's authored #0, followed by one receipt. 58331 deactivated
+the child at 432. Restore at 501, both sources and their maps released
+at 508. Offline replay checks the two lookups, activation window,
+teardown and all 480 control samples. The ordinary stage captures
+predate event flag columns; require those columns for the new fixtures.
+
 ### Deferred calibration experiments
 
 Test a longer straight path, isolate the 0/0.05 heading boundary under

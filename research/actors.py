@@ -320,7 +320,7 @@ def capture(args, name, writer=None, cold=False, *, gait=None, rigs=None, animat
                     return
                 if animation and (args.animation_smoke or args.event_smoke or args.travel_smoke or (graph and args.graph_smoke)):
                     attack = "attackStart_AttackLeft1" if args.travel_smoke else "attackStart_Attack2"
-                    if args.graph_smoke=="transition":
+                    if args.graph_smoke in ("transition","branch","reference"):
                         attack = "HLE_Attack2"
                     event = re.search(r"Breakpoint (\d+) at ", command(f"break *{va[38048]:#x}"))
                     require(event, "Missing graph notification breakpoint")
@@ -365,7 +365,7 @@ def capture(args, name, writer=None, cold=False, *, gait=None, rigs=None, animat
         data["roster"] = inventory
         if graph:
             data["debug"] = graph.decode(session)
-            if graph.course or graph.rebind or args.graph_smoke in ("sync","blend","mount"):
+            if graph.course or graph.rebind or args.graph_smoke in ("sync","blend","mount","branch-private","reference-private"):
                 forms = {r["seq"]:r["form"] for r in rows}
                 for tag in data["tags"]:
                     tag["actor"] = forms[tag["seq"]]
@@ -375,7 +375,7 @@ def capture(args, name, writer=None, cold=False, *, gait=None, rigs=None, animat
                 data["debug"]["lifetime"] = graph.lifetime
                 if graph.smoke=="mount":
                     data["debug"]["riders"] = graph.riders
-                if graph.rebind:
+                if graph.rebind or graph.smoke=="reference-private":
                     data["debug"]["privateManifest"] = graph.private_manifest
                 if hasattr(graph,"assets"):
                     data["debug"]["assets"] = graph.assets
@@ -505,7 +505,7 @@ if __name__ == "__main__":
     parser.add_argument("--combat", action="store_true", help="use a deer target for the SetData inspector")
     tests = parser.add_mutually_exclusive_group()
     tests.add_argument("--inspect-graph", action="store_true", help="inspect live nodes for --project")
-    tests.add_argument("--graph-smoke", choices=("horse","bear","step","lifetime","transition","replace","private","stage","swap","sync","blend","course","angle","slots","slots-stock","rebind","camera","world","mount"),
+    tests.add_argument("--graph-smoke", choices=("horse","bear","step","lifetime","transition","branch","branch-private","reference","reference-private","replace","private","stage","swap","sync","blend","course","angle","slots","slots-stock","rebind","camera","world","mount"),
                        help="trace paired Attack2 transitions, horse graph recreation or a new HKX edge")
     tests.add_argument("--reload-smoke", choices=("pose","duration","event","motion"),
                        help="verify one HKX change, save and cold-load in disposable Data")

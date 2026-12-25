@@ -152,6 +152,8 @@ Apri **Attack sets** vicino a una creatura impegnata in mischia. **MovingAttack*
 
 Seleziona un cavallo e scegli **F6 → Live HKX → Attack2**. Serve il file di un’animazione, non lo scheletro, il grafo di comportamento o l’intero progetto.
 
+Prima di confrontare due attacchi, aspetta che il cavallo sia fermo. La clip uscente può ancora contribuire alla posa dopo il ritorno allo stato di riposo. Se due rami usano lo stesso file, il salvataggio della clip li modifica entrambi.
+
 **Salita e discesa sono animazioni accoppiate.** Ciascuna usa un HKX condiviso con uno scheletro che combina cavaliere e cavallo. La procedura per un solo attore descritta qui non supporta questi file.
 
 ![Campionamento della clip del cavallo selezionato](../screenshots/creature-guide/live.png)

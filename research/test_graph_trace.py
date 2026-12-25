@@ -394,6 +394,62 @@ class GraphBoundaryTest(unittest.TestCase):
             self.skipTest(f"Run actors.py --graph-smoke {mode} first")
         return json.loads(path.read_bytes())
 
+    def test_branch_wrong_modifier_event(self):
+        data = self.capture("branch-private")
+        probe, = [n for n in data["debug"]["files"][1]["nodes"] if n["name"]=="HLE_HitProbe"]
+        probe["details"]["input"] = 24
+        with self.assertRaisesRegex(RuntimeError,"Wrong nested event probe"):
+            report(data,"branch-private")
+
+    def test_reference_child_needs_its_own_event_map(self):
+        data = self.capture("reference-private")
+        rows = data["debug"]["lifetime"]
+        sources = [r["source"] for r in rows if r["id"]=="asset" and 270<r["draw"]<=500]
+        first,second = [r for r in rows if r["id"]==58350 and r["obj"] in sources and
+                        270<r["draw"]<=500 and r["bindingMap"]]
+        second["bindingMap"] = first["bindingMap"]
+        with self.assertRaisesRegex(RuntimeError,"Missing child eventMap"):
+            report(data,"reference-private")
+
+    def test_reference_untranslated_event(self):
+        data = self.capture("reference-private")
+        root,child = data["debug"]["files"][1:]
+        child["events"] = root["events"]
+        with self.assertRaisesRegex(RuntimeError,"Missing child event remap"):
+            report(data,"reference-private")
+
+    def test_reference_child_leak_on_restore(self):
+        data = self.capture("reference-private")
+        rows = data["debug"]["lifetime"]
+        child = [r["source"] for r in rows if r["id"]=="asset" and 270<r["draw"]<=500][1]
+        rows.remove(next(r for r in rows if r["draw"]>500 and r["id"]==58352 and r["obj"]==child))
+        with self.assertRaisesRegex(RuntimeError,"Referenced graph retained maps"):
+            report(data,"reference-private")
+
+    def test_branch_requires_single_receipt(self):
+        data = self.capture("branch-private")
+        tag, = [t for t in data["tags"] if t["tag"]=="cannedTurnStrafeLeft90"]
+        data["tags"].append(tag.copy())
+        with self.assertRaisesRegex(RuntimeError,"Expected one probe receipt"):
+            report(data,"branch-private")
+
+    def test_branch_rejects_stock_node_count_on_attach(self):
+        data = self.capture("branch-private")
+        attacks = [r for r in data["debug"]["lifetime"] if r["id"]==38048]
+        attacks[2]["staticNodes"] = 177
+        with self.assertRaisesRegex(RuntimeError,"Wrong live project"):
+            report(data,"branch-private")
+
+    def test_branch_does_not_disappear_at_state_change(self):
+        data = self.capture("branch-private")
+        debug = data["debug"]
+        probe, = [i for i,(_,n) in sources(debug).items() if n["name"]=="HLE_HitProbe"]
+        last = max((f for f in debug["frames"] if any(n["source"]==probe for n in f["nodes"])),
+                   key=lambda f:f["order"])
+        last["nodes"] = [n for n in last["nodes"] if n["source"]!=probe]
+        with self.assertRaisesRegex(RuntimeError,"Probe leaked or detached"):
+            report(data,"branch-private")
+
     def test_camera_call_without_change(self):
         data = self.capture("camera")
         for row in data["debug"]["lifetime"]:

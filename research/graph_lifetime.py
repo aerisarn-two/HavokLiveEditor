@@ -33,7 +33,7 @@ def trace_choice(va,command,pointer):
 def trace(va, command, pointer, session, candidate=None, mode=None):
     probes, rows = {}, []
     tokens = {0:0}
-    isolated = mode in ("stage","swap","sync","blend","rebind","camera","world")
+    isolated = mode in ("stage","swap","sync","blend","rebind","camera","world","branch-private","reference-private")
 
     def watch(key):
         bp = re.search(r"Breakpoint (\d+) at ",command(f"break *{va[key]:#x}"))
@@ -245,7 +245,12 @@ def trace(va, command, pointer, session, candidate=None, mode=None):
         elif key==63844:
             row["wrapper"] = reg("r8")-0xc0
         elif key==63948:
-            require(pointer(reg("rsp"))==va[63844]+0x18c,"Unexpected behavior lookup caller")
+            caller = pointer(reg("rsp"))
+            if mode=="reference-private" and caller!=va[63844]+0x18c:
+                require(caller==va[63948]+0x110,"Unexpected nested behavior caller")
+                row["caller"] = caller-va[63948]+0xbe5b10
+            else:
+                require(caller==va[63844]+0x18c,"Unexpected behavior lookup caller")
             row["path"] = command(f'x/s {reg("rdx"):#x}').strip()
             row["loader"] = pointer(pointer(reg("r8"))+0x18)-va[63948]+0xbe5b10
             require(row["loader"]==va[63873]-va[63948]+0xbe5b10,"Unexpected graph asset loader")
@@ -296,7 +301,35 @@ def single(rows,key):
     return hits[0]
 
 
-def check_staging(rows,old):
+def check_dependency(rows,release,attack=None):
+    """Verify the child before applying the ordinary one-root checks."""
+    assets = [r for r in rows if r["id"] in (63948,"asset")]
+    require([r["id"] for r in assets]==[63948,"asset",63948,"asset"],"Wrong dependency lookup order")
+    root,source,lookup,child = assets
+    obj = child["source"]
+    require(lookup.get("caller")==0xbe5c20 and lookup["path"]==r"Behaviors\HLEProbe.hkx" and
+            lookup["obj"]==root["obj"] and lookup["loader"]==root["loader"]==0xbe1770 and
+            obj and obj!=source["source"] and not any(child[k] for k in ("eventMap","variableMap","staticNodes")),
+            "Wrong recursive behavior asset")
+    require(single([r for r in rows if r.get("handle")],63872)["resources"]==5,"Wrong dependency count")
+    clone = single(rows,58340)
+    for key,field in ((58350,"eventMap"),(58352,"variableMap")):
+        links = [r["bindingMap"] for r in rows if r["id"]==key and r["obj"]==obj and r["bindingMap"]]
+        require(len(links)==1 and links[0]!=clone[field],"Missing child "+field)
+    lifetime = [r for r in rows if r["obj"]==obj and r["id"] in (58328,58331)]
+    if attack is None:
+        require(not lifetime,"Rejected child was activated")
+    else:
+        require([r["id"] for r in lifetime]==[58328,58331] and
+                lifetime[0]["draw"]==attack["draw"] and lifetime[1]["draw"]==attack["draw"]+91,
+                "Unexpected referenced graph activation window")
+    cleanup = [r for r in release[release.index(single(release,63758))+1:] if r["obj"]==obj]
+    require([r["id"] for r in cleanup]==[58394,58350,58352] and not cleanup[0]["flags"] and
+            not any(r["bindingMap"] for r in cleanup[1:]),"Referenced graph retained maps")
+    return [r for r in rows if r is not lookup and r is not child and r not in lifetime]
+
+
+def check_staging(rows,old,*,nodes=177):
     build = single(rows,63585)
     wrapper = build["obj"]
     lookup = single(rows,63948)
@@ -313,7 +346,7 @@ def check_staging(rows,old):
     require(db and db!=old["project"] and states==[(63453,0),(63454,1),(63455,2),(63456,3)]
             and single(rows,63845)["obj"]==asset["source"],"Missing private project initialization")
     loaders = [r for r in rows if r["id"]==63872 and r["handle"]]
-    require(len(loaders)==1 and loaders[0]["resources"]==4,"Wrong project dependency load")
+    require(len(loaders)==1 and loaders[0]["resources"]==(5 if nodes==182 else 4),"Wrong project dependency load")
     instantiate = single(rows,63847)
     clone = single(rows,58340)
     require(not instantiate["cached"] and instantiate["wrapper"]==wrapper and
@@ -324,8 +357,8 @@ def check_staging(rows,old):
     require(len(assigned)==1 and assigned[0]["graph"]!=old["graph"],"Missing staged clone")
     graph = assigned[0]["graph"]
     for key,field in ((58350,"eventMap"),(58352,"variableMap")):
-        require(clone[field] and clone[field]!=old[field] and clone["staticNodes"]==177 and
-                assigned[0][field]==clone[field] and assigned[0]["staticNodes"]==177 and
+        require(clone[field] and clone[field]!=old[field] and clone["staticNodes"]==nodes and
+                assigned[0][field]==clone[field] and assigned[0]["staticNodes"]==nodes and
                 all(any(r["id"]==key and r["obj"]==obj and r["bindingMap"]==clone[field] for r in rows)
                     for obj in (asset["source"],graph)),"Invalid staged "+field)
     require(not any(r["id"] in (32900,39841,58328,58331,63596) for r in rows),"Published rejected graph")
@@ -339,11 +372,11 @@ def check_staging(rows,old):
                 "Missing staged map release")
 
 
-def check_swap(rows,old,new,control,restore):
+def check_swap(rows,old,new,control,restore,*,nodes=177):
     require(all(old[k]==new[k]!=0 for k in ("ref","process","model")) and
             all(new[k] and new[k] not in (old[k],control[k]) for k in ("manager","wrapper","cache","graph","values")),
             "Expected new manager on the same actor and model")
-    require(new["events"]==141 and new["staticNodes"]==177 and
+    require(new["events"]==141 and new["staticNodes"]==nodes and
             all(new[k] and new[k]!=old[k] and (new[k]==control[k])==restore
                 for k in ("project","template","data","eventMap","variableMap")),
             "Wrong live project or symbol maps")
@@ -585,16 +618,21 @@ def check_world(data):
     return results
 
 
-def isolated_report(data,swap,*,stock_input=False,rebind=False,world=False):
-    from graph_trace import STOCK, REVISION, ISOLATED_HASHES, REORDERED_HASHES, analyze, check_slots
+def isolated_report(data,swap,*,stock_input=False,rebind=False,world=False,branch=False,reference=False):
+    from graph_trace import (STOCK, PRIVATE, PROBE_FILE, BRANCH_HASHES, ISOLATED_HASHES,
+                             REFERENCE_HASHES, REORDERED_HASHES, analyze, check_slots)
     debug = data["debug"]
     first,peer = debug["actors"]
     rows = debug["lifetime"]
     if world:
         rows = rows[:rows.index(single(rows,35728))]
-    require([g["hash"] for g in debug["files"]]==[STOCK,REVISION] and
-            debug["assets"]==(REORDERED_HASHES if rebind else ISOLATED_HASHES) and
-            all(debug["files"][0][k]==debug["files"][1][k] for k in ("events","variables")),
+    hashes = REFERENCE_HASHES if reference else BRANCH_HASHES if branch else REORDERED_HASHES if rebind else ISOLATED_HASHES
+    # Early stage/swap captures predate the flags and property columns.
+    symbols = ("events","variables","eventFlags","properties") if branch or reference else ("events","variables")
+    expected_files = [STOCK,hashes[PRIVATE]] + ([hashes[PROBE_FILE]] if reference else [])
+    require([g["hash"] for g in debug["files"]]==expected_files and
+            debug["assets"]==hashes and
+            all(debug["files"][0][k]==debug["files"][1][k] for k in symbols),
             "Wrong behavior fixture")
     if rebind:
         check_slots(debug["manifest"],debug["files"][0],reordered=False)
@@ -618,11 +656,17 @@ def isolated_report(data,swap,*,stock_input=False,rebind=False,world=False):
             f"Missing validation or attachment: {revisions}")
     # Rendering can advance during the synchronous build. Resource disposal
     # follows on a later update; bracket it by requests, not a single draw.
-    check_staging([r for r in rows if 200<r["draw"]<=270],old)
+    nodes = 182 if reference else 179 if branch else 177
+    staged = [r for r in rows if 200<r["draw"]<=270]
+    install = [r for r in rows if 270<r["draw"]<=500]
+    restore = [r for r in rows if r["draw"]>500]
+    if reference:
+        staged = check_dependency(staged,staged)
+        install = check_dependency(install,restore,attacks[2])
+    check_staging(staged,old,nodes=nodes)
     if swap:
-        private = check_swap([r for r in rows if 270<r["draw"]<=500],old,attacks[2],control,False)
+        private = check_swap(install,old,attacks[2],control,False,nodes=nodes)
     if swap and not world:
-        restore = [r for r in rows if r["draw"]>500]
         check_swap(restore,attacks[2],attacks[4],control,True)
         require(any(r["id"]==58394 and r["obj"]==private and not r["flags"] for r in restore),
                 "Private source not released after restore")
@@ -657,7 +701,8 @@ def isolated_report(data,swap,*,stock_input=False,rebind=False,world=False):
                         "Unexpected graph generation")
             require(all(f["owner"]==(2 if edited else 1) and len(f["words"])==76 for f in part),
                     "Wrong live graph owner or variable layout")
-            mode = "rebind" if rebind else "blend" if stock_input else "swap"
+            mode = ("reference-private" if reference else "branch-private" if branch else
+                    "rebind" if rebind else "blend" if stock_input else "swap")
             results.append(analyze(block,actor,part,signals,mode if edited else "stage"))
     require(all(r["baseline"]<=a["draw"]<=r["edges"][0]["draw"]
                 for r,a in zip(results,attacks[::2]+attacks[1::2])),
