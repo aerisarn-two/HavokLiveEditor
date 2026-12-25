@@ -338,14 +338,27 @@ mid-scene changes and recovery from an unconfirmed attachment remain
 outside the verified set. Track the intermittent pose fault. Keep
 disable/enable confined to lifetime tests.
 
-**Stage 8 — [calibration and Blender](research/README.md#calibration-and-pose-exchange-ae-17104).**
+**Stage 8 complete — [calibration and Blender](research/README.md#calibration-and-pose-exchange-ae-17104).**
 Two DogProject cold sweeps reproduced the improvement at 55.46 u/s.
 Middle-cutoff prediction errors after save: −0.063 and −0.039 u/s.
 Preview requires the original graph, point, revision and no hand edit.
+The duration-aware fixture preserved X=72, undid to 71.5, previewed
+71.2 and undid again before saving. Cold residual +.0541 u/s.
 Scrub the recorded limb segments, contact estimates and IK state.
 Blender 5.2.5 → Live HKX → Horse_COM +7 → F8 passed on two horses.
-NativeAOT `812c492d…`, Release `607a0bc3…`. Next: trace normal ActionIdle
-selection separately from preload, root dispatch and clip activation.
+NativeAOT `812c492d…`, Release `607a0bc3…`.
+
+**Stage 9 complete — [IDLE](research/README.md#winning-idle-records-and-normal-playback-ae-17104).**
+F6 → IDLE resolves records from Skyrim’s loaded winners. Fixed-roll
+selection and draft revert are local; the ESP takes effect at restart.
+The failing horse fixture gave 0/451 pawing choices. With the new winner,
+draw 1320 selected HorseIdlePawing, dispatched #123, entered state 7 and
+played slot 13. The final replay showed 455 failed checks before export,
+then playback on draw 1323 despite a set miss. Immediate restore removed
+the ESP. On restart Skyrim locked the disabled ESP; hiding it before
+launch allowed journal recovery. 24 archive stages, 118 tests and 444
+AE IDs verified. This closes the planned acceptance trials on WineDbg.
+Next platform check: native Windows profile and save switching.
 
 Deferred calibration: resolve mixed-clip transitions, heading switching near zero and
 missing contact windows before extending the fitter to additional points.

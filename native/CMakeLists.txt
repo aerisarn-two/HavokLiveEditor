@@ -21,7 +21,7 @@ target_include_directories(hle_imgui PUBLIC ${imgui_SOURCE_DIR})
 target_compile_features(hle_imgui PRIVATE cxx_std_23)
 target_link_libraries(hle_imgui PRIVATE d3d11 d3dcompiler)
 add_library(HavokLiveEditor SHARED plugin.cpp motion.cpp contact.cpp inspector.cpp actors.cpp movement.cpp projects.cpp
-    animation.cpp animation_ui.cpp trajectory.cpp sets.cpp sets_ui.cpp reload.cpp graph.cpp desktop.cpp)
+    animation.cpp animation_ui.cpp trajectory.cpp sets.cpp sets_ui.cpp reload.cpp graph.cpp idle.cpp desktop.cpp)
 set(HLE_EDITOR "" CACHE PATH "NativeAOT static editor publish directory")
 if(HLE_EDITOR)
     target_compile_definitions(HavokLiveEditor PRIVATE HLE_IN_PROCESS)

@@ -294,9 +294,24 @@ Look for **Original graph restored** and the separate playback check. F6, F10 an
 
 ![After restart HLE_Attack2 enters nested state 2 and plays Attack2 on binding 1](../screenshots/creature-guide/graph-hit.png)
 
+## 8C · Change which idle a creature chooses
+
+**Development build.** Select a horse with **F10 → F6 → IDLE**. The left panel shows the record that wins in this game. The right panel follows the live graph. Changing the draft does not change the loaded game.
+
+1. Choose **HorseIdlePawing**. Check **Winner**. The parent is the branch for an unridden horse. **Previous** determines which sibling gets a chance first. **First** puts this record at the head of that branch.
+2. Expand **Selection model**. Leave the actor still, out of combat and unridden. At a fixed roll of 50 the stock pawing checks fail. Change both **GetRandomPercent** limits to 100. Click **Test selection**. Try **Ridden** too, then **Revert draft**. The model uses the same roll for every test; Skyrim can roll again or skip an idle that just played.
+3. To keep an edit, choose **Export HLE-Idles.esp**. This creates a separate plugin in `Data`. Close Skyrim, enable the ESP after its masters and other idle edits in your mod manager, then restart. Check **Winner** again.
+4. Let the horse stand. Under **Signals**, read the checks from bottom to top. Hover over the IDLE result for actor, target and winner. Look for `idlePawing` and a state change. Check **Nodes** at the same time for `Idle Pawing.hkx` (stock slot 13). Selection alone does not prove playback.
+
+Paste a graph event or a behavior path such as `Actors\Horse\Behaviors\HorseBehavior.hkx` from the clipboard. Keep the existing timing and flags unless you intend to change them. The editor supports simple subject/target comparisons, up to 16 conditions and moves within a single tree. Unsupported records are read-only. Export requires full masters and a free filename.
+
+![HLE-Idles.esp wins on the left. On the right, draw 1323 selected Pawing and entered state 7. Slot 13 has reached 0.667 seconds.](../screenshots/creature-guide/idle-pawing.png)
+
+**Undo the export:** before restarting, use **F6 → Restore last save**. If the patch has been loaded, close Skyrim, disable the patch and move it outside `Data` or hide it in your mod manager. Restart and use **Restore last save** to close the journal. Skyrim can keep even an inactive ESP open.
+
 ## 9 · Restore files and troubleshoot
 
-**Save** writes loose files under the game’s `Data\meshes` directory. The original archive is never repacked. A mod manager may route the writes to an enabled mod or its output folder.
+Asset saves write loose files under `Data\meshes`. The IDLE patch goes directly under `Data`. The original archive is never repacked. A mod manager may route the writes to an enabled mod or its output folder.
 
 | Editor | File under `Data\meshes` |
 |---|---|

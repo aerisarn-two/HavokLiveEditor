@@ -75,7 +75,13 @@ sealed unsafe partial class Editor
         if (Read(Control)!=2 || Read(Done)!=0) return;
         var mode=Read(Control+4);
         if (mode==5 && last!=null) {
-            assets.Restore(last);
+            bool patch;
+            using (var log=new BinaryReader(File.OpenRead(last))) patch=log.ReadString()==IdleRecords.Patch;
+            Check(!patch || !IdleRecords.PatchLoaded(folder),"Disable HLE-Idles.esp and restart before restoring it.");
+            try { assets.Restore(last); }
+            catch (IOException e) when (patch && (e.HResult&0xffff) is 32 or 33) {
+                throw new IOException("Patch locked. Close Skyrim, move HLE-Idles.esp outside Data, then restart and restore again.",e);
+            }
             Label(memory+Control+168,512,"Restored. Restart Skyrim to load the previous files.");
             Publish(Control,5);
             return;
@@ -84,11 +90,11 @@ sealed unsafe partial class Editor
         Check(Clips.Count==Clips.Select(c=>c.Name).Distinct().Count(),"Ambiguous clip names");
         if (mode==1) { SpeedEditor(); return; }
         index=EventSources.Resolve(cache,Stem,assets.Files);
-        AnimationManifest(mode==6 ? 9 : mode==4 ? 8 : mode==3 ? 7 : 0);
+        AnimationManifest(mode is 6 or 7 ? 9 : mode==4 ? 8 : mode==3 ? 7 : 0);
         if (mode==2) Serve(AnimBox,28,Animation,SaveAnimation);
         else if (mode==3) SetsEditor();
         else if (mode==4) LiveClip(Name(Control+40,128));
-        else if (mode==6) GraphEditor();
+        else if (mode is 6 or 7) GraphEditor(mode==7);
         else throw new InvalidDataException("Invalid editor selection");
     }
 

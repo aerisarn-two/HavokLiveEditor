@@ -81,6 +81,12 @@ def check_ledger():
     recursive = pe.va2off(lookup + 0x10b)
     require(pe.d[recursive:recursive+5]==bytes.fromhex("e8 f0 fe ff ff"),
             "Unexpected nested behavior lookup call")
+    for caller,delta,callee in ((24602,0xbf,24570),(24570,0x10e,24570),
+                                (24570,0x37,29889),(39281,0x1c2,39256)):
+        site=rvas[caller]+delta
+        at=pe.va2off(pe.image_base+site)
+        require(pe.d[at:at+5]==b"\xe8"+struct.pack("<i",rvas[callee]-site-5),
+                f"Unexpected IDLE dispatch {caller}+{delta:x}")
     tables = sum(row["kind"] == "vtable" for row in rows)
     print(f"Verified {len(rows)} AE IDs, {tables} RTTI tables and {len(SLOTS)} dispatch slots")
     return rvas

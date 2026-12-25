@@ -57,7 +57,8 @@ jobs:
             -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded "-DHLE_EDITOR=$pwd/aot" `
             "-DVCPKG_MANIFEST_DIR=$lib" -DVCPKG_MANIFEST_NO_DEFAULT_FEATURES=ON `
             "-DHLE_COMMONLIB_SOURCE=$lib" -DCOMMONLIB_PREBUILT=OFF
-      - run: cmake --build build --target HavokLiveEditor --parallel 3
+      # Compile the ABI/round-trip harness too. Running it requires a local game archive.
+      - run: cmake --build build --target HavokLiveEditor hle_check --parallel 3
       - run: cmake --install build --prefix dist --component plugin
       - name: Check SKSE entry points
         run: |

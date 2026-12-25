@@ -14,7 +14,8 @@ from verify import EXE, require
 
 SIGNALS = ("event","condition","blend","control","tracepoint","retirement","revision",
            "variableLink","eventLink","channelLink","cacheLink","propertyLink","migration","auditHeader",
-           "actorRead","cacheAfter","vectorRead","world","paired","mount","braking")
+           "actorRead","cacheAfter","vectorRead","world","paired","mount","braking",
+           "idleChoice","idleCheck","setChoice")
 HORSE = "meshes/actors/horse/behaviors/horsebehavior.hkx"
 STOCK = "4c8bb97e7cff2bce9a19ceb78fa72193fa7a2afeaf88e2747e3c08371648fb2c"
 CHARACTER = "meshes/actors/horse/characters/horse.hkx"

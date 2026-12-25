@@ -9,11 +9,60 @@
 #include <thread>
 #include <vector>
 #include <stdexcept>
+#include "../native/desktop.h"
 
 extern "C" void HleRun(void*,const wchar_t*,const wchar_t*);
 namespace fs=std::filesystem;
 using namespace std;
 constexpr size_t control=113509444, done=2654556, animation=18040904, command=68912004, reload=34819760;
+
+// A synthetic plugin keeps the archive check independent of the installed
+// load order. Child 812 is initially shadowed by 811.
+void idleFixture(const fs::path& data,const fs::path& folder,bool patched)
+{
+    ofstream order(folder/"hle-order.bin",ios::binary);
+    auto u32=[](ostream& out,uint32_t v){out.write(reinterpret_cast<char*>(&v),4);};
+    auto plugin=[&](unsigned prefix,const char* file) {
+        char name[260]{};
+        strcpy_s(name,file);
+        u32(order,prefix);
+        order.write(name,sizeof(name));
+    };
+    u32(order,patched ? 2 : 1);
+    plugin(0,"Fixture.esm");
+    if (patched) plugin(0x1000000,"HLE-Idles.esp");
+    u32(order,3);
+    for (unsigned id:{0x810,0x811,0x812}) {
+        u32(order,id);
+        u32(order,patched && id!=0x810 ? 0x1000000 : 0);
+    }
+    if (patched) return;
+    ofstream out(data/"Fixture.esm",ios::binary);
+    auto field=[&](const char* tag,const string& value) {
+        uint16_t n=uint16_t(value.size());
+        out.write(tag,4).write(reinterpret_cast<char*>(&n),2).write(value.data(),n);
+    };
+    auto length=[&](streampos start,int header) {
+        auto end=out.tellp();
+        out.seekp(start+streamoff(4)); u32(out,uint32_t(end-start-header)); out.seekp(end);
+    };
+    out.write("TES4",4); u32(out,18); u32(out,1); u32(out,0); u32(out,0); u32(out,44);
+    field("HEDR",string(12,0));
+    auto group=out.tellp();
+    out.write("GRUP",4); u32(out,0); out.write("IDLE",4); u32(out,0); u32(out,0); u32(out,0);
+    for (unsigned id:{0x810,0x811,0x812}) {
+        auto start=out.tellp();
+        out.write("IDLE",4); u32(out,0); u32(out,0); u32(out,id); u32(out,0); u32(out,44);
+        field("EDID","Fixture"+to_string(id)+'\0');
+        if (id==0x810) field("DNAM",string("Actors\\Horse\\Behaviors\\HorseBehavior.hkx")+'\0');
+        else field("ENAM",string(id==0x811 ? "idleGrazing" : "idlePawing")+'\0');
+        out.write("ANAM\x08\0",6);
+        u32(out,id==0x810 ? 0x13002 : 0x810); u32(out,id==0x812 ? 0x811 : 0);
+        field("DATA",string(6,0));
+        length(start,24);
+    }
+    length(group,0);
+}
 
 int wmain(int argc,wchar_t** argv)
 {
@@ -24,11 +73,12 @@ int wmain(int argc,wchar_t** argv)
     fs::create_directory(data);
     fs::copy_file(argv[1],data/"Skyrim - Animations.bsa");
     int step=0;
-    for (int mode : {1,5,2,5,2,5,3,5,4,6,5,6,5,6,6,5,6,6,1,5}) {
+    for (int mode : {1,5,2,5,2,5,3,5,4,6,5,6,5,6,6,5,6,6,1,5,7,7,5,5}) {
         auto folder=root/to_string(++step);
         fs::create_directory(folder);
         constexpr size_t graph=control+688;
-        vector<uint32_t> words((control+1280)/4);
+        vector<uint32_t> words((control+sizeof(desktop::Control))/4);
+        if (mode==7 || step==23) idleFixture(data,folder,step!=21);
         auto p=reinterpret_cast<char*>(words.data());
         auto word=[&](size_t offset){ return atomic_ref(words.at(offset/4)); };
         auto wait=[&](size_t offset,int wanted) {
@@ -49,7 +99,66 @@ int wmain(int argc,wchar_t** argv)
         strcpy_s(p+control+40,128,"Attack2");
         word(control+4)=mode;
         word(control)=2;
+        if (step==23) {
+            wait(control,4);
+            run.join();
+            if (!strstr(p+control+168,"Disable HLE-Idles") || !fs::exists(data/"HLE-Idles.esp")) exit(38);
+            cout<<"Refused restore of loaded patch"<<endl;
+            continue;
+        }
         wait(control,mode==5 ? 5 : 3);
+        if (mode==7) {
+            constexpr auto box=control+offsetof(desktop::Control,idle);
+            auto& cmd=*reinterpret_cast<desktop::IdleCommand*>(p+box);
+            ifstream f(folder/"hle-idle.bin",ios::binary);
+            f.seekg(4+2*1324);
+            f.read(reinterpret_cast<char*>(&cmd.edit),sizeof(cmd.edit));
+            auto& edit=cmd.edit;
+            if (!f || edit.id!=0x812) exit(33);
+            auto test=[&](const char* expected) {
+                word(box)=2;
+                wait(box,1);
+                if (!strstr(cmd.message,expected)) { cerr<<cmd.message; exit(34); }
+            };
+            if (step==21) {
+                test("idleGrazing");
+                edit.parent=edit.id;
+                test("cycle");
+                edit.parent=0x810;
+                edit.previous=edit.id;
+                test("not a sibling");
+                edit.previous=0x811;
+                strcpy_s(edit.event,"missingEvent");
+                test("Unknown behavior or event");
+                strcpy_s(edit.event,"idlePawing");
+                edit.lower=2;
+                test("Invalid IDLE settings");
+                edit.upper=3;
+                edit.previous=0;
+                edit.count=1;
+                edit.conditions[0]={25,0,1,1.f};
+                test("idleGrazing");
+                cmd.target=65;
+                test("idlePawing");
+                edit.delay=19;
+                auto fixture=data/"Fixture.esm";
+                fs::rename(fixture,data/"Moved.esm");
+                word(box)=3;
+                wait(box,1);
+                if (fs::exists(data/"HLE-Idles.esp")) exit(39);
+                fs::rename(data/"Moved.esm",fixture);
+                word(box)=3;
+                wait(box,4);
+                if (!fs::exists(data/"HLE-Idles.esp")) exit(35);
+            } else {
+                if (edit.delay!=19 || edit.lower!=2 || edit.upper!=3 || edit.previous ||
+                    edit.count!=1 || !edit.conditions[0].target) exit(36);
+                test("idleGrazing");
+                cmd.target=65;
+                test("idlePawing");
+            }
+        }
+        if (step==24 && fs::exists(data/"HLE-Idles.esp")) exit(37);
         if (mode==1) {
             if (fs::file_size(folder/"hle-markers.bin")!=592) exit(27);
             constexpr size_t b=17176964;

@@ -3061,6 +3061,93 @@ passed the edited Blender file and 20-stage archive test, including
 truncation, stale HKX, import, save and rollback (`Editor.lib` `812c492d…`,
 Release `607a0bc3…`).
 
+Duration-aware UI fixture `8f3cb9c4…`: FF000812, 301 updates, 55.1662 u/s,
+.742539x. A hand edit to 72 survived the fit request with preview off.
+Undo restored 71.5, preview applied 71.2, undo restored 71.5 again.
+Reapply and save reproduced `7830faa0…`. Cold FF000806: 306 updates,
+55.1626 u/s, .710712x. Measured 10.3923 vs predicted 10.3382 u/s
+(+.0541); the fitter recommended no further change.
+
+Blender negative controls: detaching HorsePelvis, starting at frame 1
+and exporting at unit scale .1 were rejected for parent, key count and
+units respectively.
+
+### Winning IDLE records and normal playback (AE 1.7.104)
+
+**Static path.** `39281+1c2` calls 39256 with action index 40 hex and
+no explicit IDLE. 37147 calls 24602 at RVA `+66f726`. With no sequence
+in progress, 24602 finds the action root, builds a condition context via
+29871 (subject +0, target +8) and calls 24570 at `+3b90ff`. RCX is
+the root, RDX the context and R8 the exclusion list. The recursive
+search evaluates `IDLE+20` at `+3b7907` via 29889 and descends at
+`+3b79de`. 24602 can reject a returned candidate or resolve a sequence.
+Record this candidate separately from graph dispatch. The set probe
+observes 32652 → 32633; no lookup means unknown, not a miss. See
+[set consumers](animation-sets.md) for the other preload paths.
+24565 links into a shared tree, 24584 can create a child array. No safe
+live unlink or cache invalidation protocol established: restart required.
+
+**Winning files.** SKSE DataLoaded, QASmoke, WineDbg. Fixture `e3af58e7…`
+returned 80 plugins but zero IDLE identities via the per-type array.
+Reading 400507 under 400517 with `GetFile()` returned 4,152 non-dynamic,
+non-deleted winners, including 94 entries resolving to HorseBehavior.
+The first fixture attempted to automate an edit while on a read-only
+record. Select the intended row first. Resolve each plugin's MAST table
+before comparing IDs and source files. A compact winner can be inspected;
+the writer requires full masters. Unsupported CTDAs and extra fields
+make the record read-only. The model uses a fixed roll, no time or
+exclusion simulation, no sequence or blocking evaluation.
+
+**Gameplay.** No direct event or explicit idle request. In the first
+stock capture (`04e333f9…`), FF000810 had no selection on draws 1512–14,
+then `0DCD77 → 0F1C1E` and #123, state 1 → 7 at 1515. The root's
+external parent `013002` is `ActionIdle` in Skyrim.esm. In a separate
+four-launch experiment (`5a9b5ff0…`), export HorseIdlePawing with both
+GetRandomPercent tests `< 0` as a disposable `HLE-TestBad.esp`
+(`dd07cf73…`). Restart with that winner. FF000809: 451 observed searches,
+zero pawing selections and zero active pawing samples. At fixed roll 50
+both limits `< 100` predicted pawing. Ridden and absent-target variants
+did not. Revert returned to no match. A self-parent was rejected.
+
+Reapply and export `HLE-Idles.esp` (`e68d2dcc…`, 369 bytes; masters
+Skyrim.esm and HLE-TestBad.esp). Cold FF000801 G16: draw 1320 selected
+`000F1C1E`, target zero, dispatched `idlePawing` #123, changed
+NonCombatIdleBehavior 1 → 7 and activated `Idle Pawing.hkx`, binding 13.
+42 sampled updates through .700 s. Peer FF00080B entered state 7 on
+draw 1321. On the following restart the disabled but visible ESP was
+locked. The journal and patch survived.
+
+**Final replay, fixture `3bb88579…`.** Capture the return of 29889 only
+for the same context within the admitted selector. FF000803: 455/455
+Pawing tests failed, zero selections (`3c72aae4…`). Revert, simulated
+ridden actor, absent target and parent cycle checks passed. The corrected
+ESP reproduced the original hash. After restart FF000801 G16: 1,313
+passing Pawing tests but only one Pawing choice (`22ec8c0f…`). Conditions
+alone do not override the engine's exclusions. At draw 1323:
+
+| Observation | Result |
+|---|---|
+| Recursive condition lists | Root pass, HeadShake fail, Ridden fail, NotRidden pass, Pawing pass |
+| Candidate | 000F1C1E, target 0, winning HLE-Idles.esp |
+| 32633 lookup for `idlePawing` | `FFFFFFFF` (miss); resource readiness unknown |
+| Graph | #123, 1 → 7, `Idle Pawing.hkx` slot 13, 40 active samples through .667 s |
+
+[In-game capture](../screenshots/creature-guide/idle-pawing.png).
+Peer FF00080A changed state on 1322. The negative and positive logs
+identify the same root and actor-specific selection route. They do not
+establish a general AI simulation or a safe runtime relink.
+
+With the ESP inactive but still present, the Skyrim process had an open
+descriptor. Restore reported the lock without changing bytes (`7a83235b…`).
+After hiding the file and restarting, F6 restored the journal (`d5428d91…`).
+Reopening with only the failing winner reproduced the negative case;
+export and immediate F6 restore removed the patch (`88d4fcb1…`).
+NativeAOT `991aba0a…`, Release `91dc1ca1…`, 24 archive stages including
+reordering, target-present control, stale source, readback and loaded
+restore refusal. 118 research tests; 444 IDs, 72 RTTI tables, 95 slots.
+Next independent check: native Windows, including mod-manager output
+visibility on restart and two different saves.
+
 ### Deferred calibration experiments
 
 Test a longer straight path, isolate the 0/0.05 heading boundary under

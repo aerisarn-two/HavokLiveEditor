@@ -2,6 +2,7 @@
 #include <SKSE/Trampoline.h>
 #include <SKSE/API.h>
 #include <RE/A/Actor.h>
+#include <RE/T/TESIdleForm.h>
 #include <RE/B/BShkbAnimationGraph.h>
 #include <RE/B/BSAnimationGraphManager.h>
 #include <RE/B/BSAnimationGraphChannel.h>
@@ -18,6 +19,7 @@
 #include "motion.h"
 #include "contact.h"
 #include "desktop.h"
+#include "idle.h"
 #include "capture_gate.h"
 
 namespace graphtrace {
@@ -220,6 +222,43 @@ namespace {
         auto& dst=capture->signals[i];
         memcpy(&dst.actor,&s.actor,sizeof(Signal)-4);
         atomic_ref(dst.ready).store(stamp(),memory_order_release);
+    }
+
+    using ChooseIdle=RE::TESIdleForm* (*)(RE::TESIdleForm*,RE::TESObjectREFR* const*,void*);
+    ChooseIdle chooseIdle;
+    using CheckIdle=bool (*)(RE::TESCondition*,RE::TESObjectREFR* const*);
+    CheckIdle checkIdle;
+    thread_local RE::TESObjectREFR* const* selecting;
+
+    bool onCheckIdle(RE::TESCondition* conditions,RE::TESObjectREFR* const* context)
+    {
+        const bool ok=checkIdle(conditions,context);
+        // Only record the recursive tests inside our admitted selector call.
+        if (selecting && selecting==context) {
+            auto record=reinterpret_cast<RE::TESIdleForm*>(reinterpret_cast<uintptr_t>(conditions)-
+                                                           offsetof(RE::TESIdleForm,conditions));
+            Signal s{0,context[0]->GetFormID(),drawID(),idleCheck,0,0,int(record->GetFormID()),0,int(ok)};
+            post(s,record->formEditorID.c_str());
+        }
+        return ok;
+    }
+
+    // 24602+BF passes a condition context (29871: subject +0, target +8).
+    // The returned record is a selection, independent of graph dispatch.
+    RE::TESIdleForm* onChooseIdle(RE::TESIdleForm* root,RE::TESObjectREFR* const* context,void* exclusions)
+    {
+        desktop::CaptureGate admission;
+        const bool trace=admission && enabled && root && context && context[0] && context[0]->GetFormID()==subject;
+        auto outer=exchange(selecting,trace && desktop::state()->mode==desktop::idles ? context : nullptr);
+        auto result=chooseIdle(root,context,exclusions);
+        selecting=outer;
+        if (trace) {
+            Signal s{0,context[0]->GetFormID(),drawID(),idleChoice,0,0,
+                     int(root->GetFormID()),context[1] ? int(context[1]->GetFormID()) : 0,
+                     result ? int(result->GetFormID()) : 0};
+            post(s,result ? result->animEventName.c_str() : nullptr);
+        }
+        return result;
     }
 
     void onDeactivate(Graph* graph,Context c)
@@ -532,9 +571,32 @@ bool install(Capture& data,uint32_t& counter,bool dormant)
     trampoline.write_call<5>(site,onCurve);
     if (apply) trampoline.write_call<5>(choiceSite,onApply);
     if (build) trampoline.write_call<5>(buildSite,onBuild);
+    if (dormant) {
+        const auto call=REL::ID(24602).address()+0xbf;
+        const auto target=REL::ID(24570).address();
+        if (trampoline.free_size()>=16 && field<uint8_t>(reinterpret_cast<void*>(call))==0xe8 &&
+            call+5+field<int>(reinterpret_cast<void*>(call),1)==target) {
+            chooseIdle=reinterpret_cast<ChooseIdle>(target);
+            trampoline.write_call<5>(call,onChooseIdle);
+            const auto check=target+0x37;
+            const auto evaluate=REL::ID(29889).address();
+            if (trampoline.free_size()>=16 && field<uint8_t>(reinterpret_cast<void*>(check))==0xe8 &&
+                check+5+field<int>(reinterpret_cast<void*>(check),1)==evaluate) {
+                checkIdle=reinterpret_cast<CheckIdle>(evaluate);
+                trampoline.write_call<5>(check,onCheckIdle);
+            }
+        }
+    }
     installed=true;
     enabled=!dormant;
     return true;
+}
+
+void observeSet(uint32_t form,const char* eventName,int selected)
+{
+    if (!enabled || form!=subject) return;
+    Signal s{0,form,drawID(),setChoice,0,0,selected};
+    post(s,eventName);
 }
 
 void clearHistory()
@@ -1171,9 +1233,27 @@ namespace {
             auto& s=capture->signals[i-1];
             const auto stamp=atomic_ref(s.ready).load();
             if (!stamp || stamp>atomic_ref(f.ready).load() || s.actor!=f.actor) continue;
-            if (s.kind>revision) continue;
+            if (s.kind>revision && s.kind<idleChoice) continue;
             if (s.kind==retirement) break;
-            if (s.kind==event) {
+            if (s.kind==idleCheck) {
+                if (summary) continue;
+                ImGui::TextColored(s.after ? mint : amber,"%u   %s %08X   %s",s.draw,
+                                   s.after ? "PASS" : "FAIL",s.key,s.name);
+            } else if (s.kind==setChoice) {
+                if (summary) continue;
+                if (s.key<0) ImGui::TextDisabled("%u   Set miss   %s",s.draw,s.name);
+                else ImGui::Text("%u   Loaded set %d   %s",s.draw,s.key,s.name);
+            } else if (s.kind==idleChoice) {
+                if (summary && !s.after && rows) continue;
+                ImGui::TextColored(mint,"%u   IDLE %08X > %08X   %s",s.draw,s.key,s.after,
+                                   s.after ? s.name : "No match");
+                if (ImGui::IsItemHovered()) {
+                    ImGui::BeginTooltip();
+                    ImGui::Text("Actor %08X   Target %08X",s.actor,s.before);
+                    if (desktop::state()->mode==desktop::idles) idle::describe(s.key,s.after);
+                    ImGui::EndTooltip();
+                }
+            } else if (s.kind==event) {
                 if (summary && s.before==s.after) continue;
                 ImGui::TextColored(s.before==s.after ? ImVec4(.7f,.73f,.78f,1) : amber,
                     "%u   %s #%d    %d > %d   C%u",s.draw,*s.name ? s.name : "?",s.key,s.before,s.after,s.clone);
@@ -1494,14 +1574,19 @@ void draw(uint32_t form,uint32_t slot)
     const auto& file=files[f.owner];
     ImGui::TextDisabled("Step %u   Draw %u    %u nodes   %u omitted",f.step,f.draw,f.count,f.omitted);
     ImGui::TextWrapped("%s",f.owner ? file.path.c_str() : "Unresolved behavior");
+    if (desktop::editing() && desktop::state()->mode==desktop::idles) {
+        if (!chooseIdle || !checkIdle) ImGui::TextColored(amber,"IDLE trace incomplete: hook unavailable");
+        ImGui::TextDisabled("Signals: condition tests, selection and set lookups. File readiness unknown.");
+    }
     watch.menu(latest);
     clockPanel(latest,timeline);
     edgePanel(latest,held<0);
-    authorPanel(latest);
+    if (!desktop::bundled() || desktop::state()->mode!=desktop::idles) authorPanel(latest);
     if (watch.hit && held>=0) ImGui::TextColored(amber,"Trace breakpoint   /   game continues");
     const auto drops=atomic_ref(capture->dropped).load();
     if (drops) ImGui::TextColored(amber,"%u dropped observations",drops);
-    if (!capture->smoke && !gate.load() && !previewBusy() && ranges::find(file.events,"attackStart_Attack2")!=file.events.end() &&
+    if ((!desktop::bundled() || desktop::state()->mode!=desktop::idles) &&
+        !capture->smoke && !gate.load() && !previewBusy() && ranges::find(file.events,"attackStart_Attack2")!=file.events.end() &&
         ImGui::Button("Replay Attack2")) animation::replay(form,"attackStart_Attack2");
     if (ImGui::BeginTabBar("graph")) {
         for (auto tab:{"States","Signals","Variables","Nodes","Source"}) {

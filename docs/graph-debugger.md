@@ -15,6 +15,25 @@ snapshots. The stock horse also has clock controls and a private one-shot
 transition. See the [standard SKSE guide](manual.md) for shared saves.
 The released v0.2.0 predates this tool.
 
+### Follow an IDLE choice
+
+Open **F6 → IDLE** on the subject and let the game choose an action. Arm the
+event trace on `idlePawing` for the horse example. Read **Signals** from
+the bottom up. A PASS or FAIL is Skyrim's result for a record's full
+condition list. The IDLE line reports the root and recursive candidate;
+hover for actor, target, root parent and winning file. `00000000` in the
+result column means that search found no candidate. A caller can still
+discard a candidate or advance a sequence. **Test selection** uses the
+draft and simulated inputs; it never sends a graph event.
+
+Look for a loaded set index or miss independently of dispatch. No observed
+lookup means unknown; a match says nothing about file readiness. Check the
+event and changed state on the same actor and graph, then the active clip
+and advancing local clock under **Nodes**. Use **Source** to compare its
+binding with the character slots. Trace retirement ends that comparison.
+See the [IDLE workflow](manual.md#8c--change-which-idle-a-creature-chooses)
+for export and restart.
+
 ### In-process structural preview
 
 The worker builds the requested topology from the selected stock horse,

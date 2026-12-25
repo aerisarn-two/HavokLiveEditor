@@ -3,7 +3,23 @@
 #include <filesystem>
 
 namespace desktop {
-    enum Mode : std::uint32_t { none, speed, animationData, setsData, hkx, restore, behavior };
+    enum Mode : std::uint32_t { none, speed, animationData, setsData, hkx, restore, behavior, idles };
+    struct IdleCondition {
+        int function, comparison, target;
+        float value;
+    };
+    struct IdleEdit {
+        unsigned id,parent,previous;
+        int lower,upper,flags,delay,count;
+        char event[128], path[260];
+        IdleCondition conditions[16];
+    };
+    struct IdleCommand {
+        unsigned state,scenario,target,roll;
+        IdleEdit edit;
+        char message[512];
+    };
+    static_assert(sizeof(IdleEdit)==676 && sizeof(IdleCommand)==1204);
     struct GraphCommand {
         std::uint32_t state, stock, kind;
         char action[64], message[256];
@@ -16,8 +32,9 @@ namespace desktop {
         GraphCommand graph;
         std::uint32_t fbx;
         char exchange[256];
+        IdleCommand idle;
     };
-    static_assert(offsetof(Control,fbx)==1020 && sizeof(Control)==1280);
+    static_assert(offsetof(Control,fbx)==1020 && offsetof(Control,idle)==1280 && sizeof(Control)==2484);
     Control* state();
     void* session(std::uint32_t size);
     void releaseSession();

@@ -109,6 +109,8 @@ id	rva	kind	name
 32583	0x540360	code	InterpolateRotation
 76218	0xfde8b0	code	DecodeHalfTime
 400269	0x219ded8	data	DataHandlerSingleton
+400507	0x21a3808	data	AllFormsByID
+400517	0x21a3c98	data	AllFormsByIDLock
 195269	0x18563e0	vtable	BGSMovementType
 23724	0x3934a0	code	LoadMovementType
 400864	0x31a5698	data	PlayerControlsSingleton
@@ -198,6 +200,15 @@ id	rva	kind	name
 43645	0x7db1c0	code	ResolveSetActionEvent
 37147	0x66f700	code	ResolveActionIdleEvent
 24602	0x3b9040	code	SelectActionIdle
+24570	0x3b78d0	code	ChooseIdleRecursive
+24572	0x3b7af0	code	CheckIdleConditions
+24565	0x3b7390	code	LinkIntoIdleTree
+24584	0x3b8240	code	GetOrCreateChildIdles
+29871	0x4a6660	code	InitIdleConditionContext
+29889	0x4a6e70	code	EvaluateIdleConditionsWithContext
+39281	0x6f22f0	code	RandomlyPlaySpecialIdles
+39256	0x6f0a20	code	SetupSpecialIdle
+39257	0x6f0e30	code	StopCurrentIdle
 39778	0x71f500	code	RequestEquipSet
 39779	0x71f720	code	RequestEquipSetWithCallback
 39432	0x6fc370	code	PrepareEquipAnimationSets

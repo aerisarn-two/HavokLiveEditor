@@ -31,7 +31,8 @@ namespace graphtrace {
     };
     enum : uint32_t { event=1, condition, blend, control, tracepoint, retirement, revision,
                       variableLink, eventLink, channelLink, cacheLink, propertyLink, migration, auditHeader,
-                      actorRead, cacheAfter, vectorRead, world, paired, mount, braking };
+                      actorRead, cacheAfter, vectorRead, world, paired, mount, braking,
+                      idleChoice, idleCheck, setChoice };
     struct Signal {
         uint32_t ready, actor, draw, kind, owner, clone;
         int key, before, after;
@@ -46,6 +47,7 @@ namespace graphtrace {
     static_assert(sizeof(Node)==32 && sizeof(Frame)==5156 && sizeof(Signal)==144);
     bool install(Capture&,uint32_t& draws,bool dormant=false);
     bool open(uint32_t form);
+    void observeSet(uint32_t actor,const char* eventName,int selected);
     void clearHistory();
     void updatePreview();
     bool previewBusy();

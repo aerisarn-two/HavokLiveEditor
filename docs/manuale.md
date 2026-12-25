@@ -247,9 +247,24 @@ Controlla **Original graph restored** e l’esito della verifica dell’attacco.
 
 ![Dopo il riavvio HLE_Attack2 entra nello stato annidato 2 e avvia Attack2 sul binding 1](../screenshots/creature-guide/graph-hit.png)
 
+## 8C · Cambiare la scelta di un’animazione di riposo
+
+**Versione di sviluppo.** Seleziona un cavallo con **F10 → F6 → IDLE**. A sinistra trovi il record vincente nella partita, a destra il grafo in esecuzione. La bozza non modifica la partita in corso.
+
+1. Scegli **HorseIdlePawing** e controlla **Winner**. Il padre è il ramo per il cavallo senza cavaliere. **Previous** indica quale record dello stesso ramo viene valutato prima. **First** sposta il record in testa.
+2. Apri **Selection model**. Lascia il cavallo fermo, fuori dal combattimento e senza cavaliere. Con un tiro fisso di 50 i controlli originali falliscono. Porta entrambe le soglie **GetRandomPercent** a 100. Premi **Test selection**. Prova anche **Ridden**, poi **Revert draft**. Il modello usa lo stesso tiro per ogni confronto; Skyrim può ripetere il tiro o scartare un’animazione appena eseguita.
+3. Per conservare una modifica premi **Export HLE-Idles.esp**. Trovi il plugin separato in `Data`. Chiudi Skyrim, abilitalo dopo i suoi master e le altre modifiche agli IDLE, riavvia e ricontrolla **Winner**.
+4. Lascia fermo il cavallo. In **Signals** leggi i controlli dal basso verso l’alto. Passa il puntatore sul risultato IDLE per vedere attore, bersaglio e plugin vincente. Cerca `idlePawing` e un cambio di stato. In **Nodes** cerca allo stesso istante `Idle Pawing.hkx` (slot 13 originale). La sola selezione non conferma la riproduzione.
+
+Puoi incollare un evento del grafo o un percorso come `Actors\Horse\Behaviors\HorseBehavior.hkx`. Mantieni tempi e flag originali se non vuoi modificarli. Sono supportati fino a 16 confronti semplici su attore o bersaglio e spostamenti nello stesso albero. I record non supportati sono in sola lettura. L’esportazione richiede master non compatti e un nome file libero.
+
+![A sinistra vince HLE-Idles.esp. A destra il gioco sceglie Pawing al draw 1323 ed entra nello stato 7. Lo slot 13 è a 0,667 secondi.](../screenshots/creature-guide/idle-pawing.png)
+
+**Annullare l’esportazione:** prima di riavviare usa **F6 → Restore last save**. Se hai già caricato la patch, chiudi Skyrim, disabilitala e spostala fuori da `Data` oppure nascondila nel gestore di mod. Riavvia e usa **Restore last save** per chiudere il registro. Skyrim può tenere aperto anche un ESP inattivo.
+
 ## 9 · Ripristino e problemi comuni
 
-I salvataggi producono file sciolti in `Data\meshes`. L’editor legge `Skyrim - Animations.bsa` e i file sciolti visibili nel profilo. Se un altro archivio fornisce la versione vincente, rendila disponibile come file sciolto prima di intervenire. Usa un profilo di prova scrivibile e verifica la cartella **Overwrite** di MO2 o la destinazione del deploy.
+I salvataggi producono file sciolti in `Data\meshes`, tranne la patch IDLE che va direttamente in `Data`. L’editor legge `Skyrim - Animations.bsa` e i file sciolti visibili nel profilo. Se un altro archivio fornisce la versione vincente, rendila disponibile come file sciolto prima di intervenire. Usa un profilo di prova scrivibile e verifica la cartella **Overwrite** di MO2 o la destinazione del deploy.
 
 | Strumento | File sotto `Data\meshes` |
 |---|---|

@@ -18,6 +18,7 @@
 #include "reload.h"
 #include "graph.h"
 #include "desktop.h"
+#include "idle.h"
 
 namespace inspector {
 namespace {
@@ -1187,6 +1188,8 @@ bool actors(const Snapshot& s)
         ImGui::SetNextWindowSize({width-left, 0});
         ImGui::Begin("Locomotion Inspector", nullptr, flags);
         if (debugGraph) {
+            if (desktop::editing() && desktop::state()->mode==desktop::idles)
+                idle::draw(left,chartTop,cursor.form);
             if (animationPanel) graphtrace::draw(cursor.form,s.actors[index].slot);
             else ImGui::TextDisabled("Select a %s actor.",animation::editor.project);
         } else if (animation::editor.trial==reload::trial) {

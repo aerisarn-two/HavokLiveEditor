@@ -6,6 +6,7 @@
 #include <mutex>
 #include "animation.h"
 #include "sets.h"
+#include "graph.h"
 #include "desktop.h"
 #include "capture_gate.h"
 
@@ -177,11 +178,17 @@ namespace {
         desktop::CaptureGate gate;
         if (!gate) return selectSet(sets,event,start,inputs);
         auto g = inputs ? inputs->graph : nullptr;
-        if (!active || sets!=project.sets || !g || get<Ptr>(reinterpret_cast<Ptr>(g))!=graphTable ||
+        const bool trace=desktop::editing() && desktop::state()->mode==desktop::idles;
+        if ((!trace && (!active || sets!=project.sets)) || !g || get<Ptr>(reinterpret_cast<Ptr>(g))!=graphTable ||
             !g->holder || get<Ptr>(reinterpret_cast<Ptr>(g->holder))!=actorTable)
             return selectSet(sets,event,start,inputs);
         Request r{g->holder->GetFormID(),now()};
         copyName(r.event,event);
+        if (trace) {
+            const auto result=selectSet(sets,event,start,inputs);
+            graphtrace::observeSet(r.actor,r.event,int(result));
+            return result;
+        }
         supplied(r,inputs->supplied);
         auto outer = exchange(reading,&r);
         const auto result = selectSet(sets,event,start,inputs);

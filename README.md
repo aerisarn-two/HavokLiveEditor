@@ -14,6 +14,8 @@ Tune a creature’s gait, adjust when an attack lands, or replace an animation w
 
 [Live HKX](docs/manual.md#edit-the-pose-in-blender) exchanges baked poses with Blender. In SpeedData, **Stride calibration** measures recent strides on stock dog, wolf and horse rigs and suggests a point only when all three contact estimates improve.
 
+[IDLE](docs/manual.md#8c--change-which-idle-a-creature-chooses) follows Skyrim’s choices from condition checks to the active clip. Test a draft against simulated inputs, then export a separate `HLE-Idles.esp` and restart to load it.
+
 ## Install
 
 1. Install [SKSE64 2.3.1](https://skse.silverlock.org/), [Address Library for SKSE Plugins v13](https://www.nexusmods.com/skyrimspecialedition/mods/32444) and the [Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).

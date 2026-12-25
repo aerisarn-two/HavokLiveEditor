@@ -90,7 +90,7 @@ sealed class Assets
 
     public string Physical(string key)
     {
-        Check(key is Speed or Animation or Sets || key.StartsWith("meshes/actors/") && key.EndsWith(".hkx"),
+        Check(key is Speed or Animation or Sets or IdleRecords.Patch || key.StartsWith("meshes/actors/") && key.EndsWith(".hkx"),
               "Unexpected asset destination");
         var path=Data;
         foreach (var part in key.Split('/')) {

@@ -17,6 +17,8 @@ For the optional test, build `hle_check` and pass the stock **Skyrim - Animation
 
 The Behavior checks add a transition, a nested state with a hit modifier and a separately referenced branch in three independent sessions. They reject an invalid event and a child path created after indexing, reopen the saved two-file project, and restore the archive-only layout. The journal stores a zero-length before image for a newly created file. An existing loose or packaged asset cannot be claimed as a new file.
 
+The archive check also exchanges a baked FBX, rejects a stale working HKX and opens the DogProject calibration manifest. The IDLE fixture supplies a synthetic master and a loaded-winner snapshot. It moves a child to first place, tests an absent and a moving target, rejects a missing source and invalid edits, then reopens both overrides. Restore must refuse an enabled ESP and remove the disabled one. CI builds this harness; run it locally with the archive for the full check.
+
 ```powershell
 cmake --build build --target hle_check
 build\hle_check.exe "C:\Games\Skyrim Special Edition\Data\Skyrim - Animations.bsa"

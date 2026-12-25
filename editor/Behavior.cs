@@ -165,7 +165,7 @@ sealed unsafe partial class Editor
         }
     }
 
-    void GraphEditor()
+    void GraphEditor(bool idles)
     {
         var layout=Walk(index.root+"/"+Stem.ToLowerInvariant()+".hkx",assets.Files);
         var root=layout.Graphs[0];
@@ -184,6 +184,7 @@ sealed unsafe partial class Editor
             Check(!index.hashes.TryGetValue(key,out var old) || old==hash,"Behavior changed during indexing");
             index.hashes[key]=hash;
         }
+        if (idles) { IdleEditor(layout); return; }
         Publish(GraphBox+4,stock ? 1 : 0);
         Publish(GraphBox,1);
         Publish(Control,3);

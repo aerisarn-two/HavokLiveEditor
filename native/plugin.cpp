@@ -24,6 +24,7 @@
 #include "desktop.h"
 #include "capture_gate.h"
 #include "calibration.h"
+#include "idle.h"
 #include <fstream>
 
 bool measureProjects();
@@ -597,6 +598,7 @@ void onMessage(SKSE::MessagingInterface::Message* message)
     // Install validated call sites once, before gameplay. Editor hooks pass through
     // until the user has selected a project and its immutable manifests are ready.
     if (desktop::bundled()) {
+        idle::snapshot();
         graphtrace::install(session->debug,session->contact.draws,true);
         desktop::hooks(animation::install(session->animation,session->contact.draws,true) &&
             reload::install(session->reload,session->contact.draws,true) &&
@@ -631,9 +633,10 @@ bool desktop::activate(Mode mode)
         }
         return inspector::loadCurves();
     }
-    if (!animation::open(::session->animation,mode==behavior ? graphtrace::trial : mode==hkx ? reload::trial :
+    if (!animation::open(::session->animation,mode==behavior || mode==idles ? graphtrace::trial : mode==hkx ? reload::trial :
                          mode==setsData ? animation::combatTrial : 0)) return false;
     if (mode==behavior) return graphtrace::open(selected());
+    if (mode==idles) return idle::open() && graphtrace::open(selected());
     if (mode==hkx) return reload::open(::session->reload);
     if (mode==setsData) {
         if (!sets::open()) return false;

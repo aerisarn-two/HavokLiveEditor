@@ -11,6 +11,7 @@
 #include "capture_gate.h"
 #include "reload.h"
 #include "graph.h"
+#include "idle.h"
 
 #ifdef HLE_IN_PROCESS
 extern "C" void HleRun(void*,const wchar_t*,const wchar_t*);
@@ -44,11 +45,12 @@ namespace {
             wchar_t exe[32768];
             const auto used=GetModuleFileNameW(nullptr,exe,DWORD(size(exe)));
             if (!used || used>=size(exe)) throw runtime_error("Cannot locate Skyrim");
+            idle::writeOrder(workspace);
             HleRun(memory,(fs::path(exe).parent_path()/"Data").c_str(),workspace.c_str());
             // Manifests may still be needed by Present after a successful save.
             while (!inspector::closing()) Sleep(40);
             for (const auto* name:{"catalog.txt","hle-curves.bin","hle-animation.bin","hle-sets.bin","hle-reload.bin",
-                                   "hle-graph.bin","hle-private.bin","hle-markers.bin"}) {
+                                   "hle-graph.bin","hle-private.bin","hle-markers.bin","hle-order.bin","hle-idle.bin"}) {
                 error_code ec;
                 fs::remove(workspace/name,ec);
             }
@@ -190,8 +192,8 @@ void draw()
     else if (state==2 || state==3) ImGui::TextDisabled("Preparing project...");
     else if (!state || clips.empty()) ImGui::TextDisabled("Reading creature files...");
     else {
-        const char* names[] = {"SpeedData","AnimationData","Attack sets","Live HKX","Behavior"};
-        constexpr Mode modes[] = {speed,animationData,setsData,hkx,behavior};
+        const char* names[] = {"SpeedData","AnimationData","Attack sets","Live HKX","Behavior","IDLE"};
+        constexpr Mode modes[] = {speed,animationData,setsData,hkx,behavior,idles};
         static bool held[256]{};
         auto press=[](int key) {
             bool down=ImGui::GetIO().MouseDrawCursor && (GetAsyncKeyState(key)&0x8000);
@@ -203,7 +205,7 @@ void draw()
             if (press(prev)) value=unsigned((value+count-1)%count);
             if (press(next)) value=unsigned((value+1)%count);
         };
-        unsigned tab=mode==behavior ? 4 : mode-1;
+        unsigned tab=mode>=behavior ? mode-2 : mode-1;
         cycle(tab,size(modes),VK_LEFT,VK_RIGHT);
         mode=modes[tab];
         for (unsigned i=0;i<size(modes);++i) {
@@ -212,6 +214,8 @@ void draw()
         }
         if (mode==behavior)
             ImGui::TextWrapped("Inspect active states and bindings. Author new attacks on stock HorseProject.");
+        if (mode==idles)
+            ImGui::TextWrapped("Inspect winning IDLE records. Test conditions and export a separate ESP for restart.");
         if (mode==hkx) {
             cycle(clip,clips.size(),VK_PRIOR,VK_NEXT);
             if (ImGui::BeginCombo("Clip",clips[clip].c_str())) {
