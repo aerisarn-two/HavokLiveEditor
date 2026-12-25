@@ -1,330 +1,170 @@
-# Havok Live Editor · Modificare le creature e provarle in gioco
+# Havok Live Editor
 
-[English](manual.md) · [Elenco dei progetti](creature-table.md) · [Galleria degli attori](../screenshots/2026-12-24-actor-controls/README.md)
+**Guida alla modifica delle creature · 0.2.0**\
+Skyrim Special Edition 1.7.104.0 · Steam · Windows x64
 
-## Installazione normale con SKSE
+Se un cavallo scivola, il problema può essere il ritmo dell’animazione oppure la velocità con cui avanza. Misura entrambi, cambia un valore alla volta e confronta la stessa andatura. Salva solo quando vuoi estendere la modifica a tutte le creature che usano quel file.
 
-Usa Skyrim SE **1.7.104.0** (Steam, Windows x64), SKSE 2.3.1, Address Library
-v13 e il runtime Visual C++ x64. Scarica **HavokLiveEditor-win64.zip** da
-[GitHub Releases](https://github.com/aerisarn-two/HavokLiveEditor/releases) e installalo come
-mod oppure estrailo sotto `Data`. Verifica che `HavokLiveEditor.dll` e
-`versionlib-1-7-104-0.bin` siano in `Data/SKSE/Plugins`. [Guida illustrata](../README.md).
+![Strumenti per il cavallo selezionato](../screenshots/creature-guide/picker.png)
 
-Avvia il gioco con `skse64_loader.exe`, carica una partita e premi **F10**
-vicino all’attore. Scegli la riga con **↑/↓**, premi **Invio** e aspetta
-**Stock read**. **P** fissa un riferimento per il confronto. In MOVT scegli
-la direzione con **←/→** e l’andatura con **G**. **PgSu/PgGiù** cambiano la
-scala di 5 punti percentuali, di 0,1 con **Maiusc**. Con **F8** attiva
-l’anteprima: a **Preview read** confronta **Actor** e **Returned**. Sono limiti,
-mentre **World XY** misura lo spostamento effettivo. Premi di nuovo **F8** per
-ritornare a **Stock read**. **Home** azzera la modifica, **Backspace** chiude
-il pannello. Cambiando attore annulli l’anteprima.
-
-Puoi fare una cattura per avvio. **Fine**, un nuovo caricamento, una nuova
-partita o l’esaurimento degli 8.192 campioni condivisi chiudono la cattura
-attiva e annullano l’anteprima. Per ripetere la prova riavvia Skyrim.
-
-## Laboratorio
-
-Le sezioni numerate richiedono il workspace Linux/Wine, il launcher di debug,
-HKSK e Replay. Lo ZIP per SKSE offre l’elenco, le letture e l’anteprima
-temporanea MOVT; i pannelli aggiuntivi e il salvataggio richiedono il laboratorio.
-
-**Il progetto è ciò che modifichi. Gli attori servono a misurare il risultato.**
-Per la prima prova usa due cavalli: A riceve la modifica, B è il controllo.
-Prima del salvataggio confrontali sullo stesso movimento. Dopo un salvataggio
-condiviso, riavvia e verifica che **entrambi** carichino la modifica.
-
-## 1. Prima prova, senza scrivere nel gioco
-
-Questi comandi sono per il workspace Linux già configurato con Skyrim SE
-1.7.104.0, SKSE 2.3.1 Debug, CommonLib e Address Library v13.
-Usa il desktop grafico e avvia una sessione alla volta. Il programma richiama
-`./debug-skse.sh runtime` nel prefisso Wine dedicato. Se trova già un
-`SkyrimCustom.ini` nella cartella Documenti del profilo, si ferma.
-[Prerequisiti e ambiente](../research/README.md#gameplay-probes).
-
-```bash
-cd ~/Dev/skyrim
-export DOTNET_ROOT="$HOME/.dotnet"
-bash HavokLiveEditor/build.sh
-python3 HavokLiveEditor/research/verify.py
-python3 HavokLiveEditor/research/actors.py --graph-smoke horse --screenshot
-```
-
-Il test prepara due cavalli nella cella `QASmoke`, invia lo stesso attacco a
-30 aggiornamenti video di distanza e termina da solo. Cerca due risultati
-con ID attore e grafo diversi, stesso `template`, `clone` diversi, `binding: 1`
-e transizioni **0 → 21 → 0**. Il controllo verifica anche la ricezione di
-`HitFrame` e `returnToDefault`. Per ripetere l'analisi senza aprire Skyrim:
-
-```bash
-python3 HavokLiveEditor/research/actors.py --graph-smoke horse --offline
-```
-
-I risultati sono in `build/havok-live/graph-horse.{json,log,png}`. Conserva
-una copia prima di ripetere lo stesso test. `--offline` legge l'ultima
-cattura: per verificare un salvataggio serve un **nuovo processo**.
-
-## 2. Scegliere l'attore e leggere il grafo
-
-```bash
-python3 HavokLiveEditor/research/actors.py --project HorseProject --inspect-graph
-```
-
-1. In **Actors** seleziona una riga con il mouse o **↑/↓**, poi **Invio**.
-   Annota l'ID dell'attore e il numero `G` del grafo. **Backspace** chiude
-   il pannello, **Fine** termina la prova. La sessione termina anche da sola.
-2. Scegli **Event → HitFrame → Arm trace** e premi **Replay Attack2**.
-   In **States** cerca `RootBehavior` 21, `Attack1Behavior` 1 e la clip
-   `Attack2`. In **Signals** verifica il cambio di stato: il solo invio
-   dell'evento non dimostra che l'attore abbia attaccato.
-3. Usa **<** e **>** per confrontare i campioni prima e dopo l'evento.
-   **Variables** evidenzia le variazioni, **Source** mostra il file e i
-   collegamenti. **Go live** torna al presente. Ripeti sul secondo attore.
-4. **Hold trace** ferma la visualizzazione. Per avanzare davvero di un passo,
-   sul primo cavallo con dati originali premi **Hold graph after HitFrame**
-   prima di **Replay Attack2**, quindi **Step graph** e **Resume**.
-   Il mondo continua a muoversi; il blocco scade dopo 120 aggiornamenti video.
-
-`T` identifica un modello condivisibile, `C` la copia attiva. Dopo una
-disattivazione scegli la nuova riga. Gli identificativi valgono solo nella
-sessione corrente. [Esempio a schermo](../screenshots/2026-12-24-graph-horse.png) ·
-[Guida al debugger](graph-debugger.md).
-
-### Provare una transizione privata sul primo cavallo
-
-Usa il comando precedente con i dati originali, senza modifiche HKX o
-AnimationData. Se la traccia è ferma, premi **Go live**. Attendi che `RootBehavior` sia
-nello stato 0. Sul primo cavallo premi **Preview Attack2 -> Attack1 once**.
-Il pulsante invia già l'attacco. Cerca `attackStart_Attack2 #129` insieme
-a **Private Attack1**, stato annidato 0 e `Attack1` con binding 0.
-Attendi il ritorno allo stato 0 e premi **Replay Attack2**: devi rivedere
-lo stato annidato 1 e il binding 1. Ripeti il normale attacco su B.
-
-La prova usa due transizioni già presenti e dura un solo attacco. Non
-salva il grafo. **Cancel private preview** annulla una richiesta in attesa,
-senza interrompere un attacco iniziato. **Source** continua a mostrare
-il file originale. [Esempio in gioco](../screenshots/2026-12-24-graph-private.png).
-
-### Aprire il progetto di una mod
-
-Parti dall’HKX di progetto. Questo esempio legge i file sciolti della mod
-sopra l’archivio originale delle animazioni. Per aggiungere altri archivi,
-ripeti `--bsa /percorso/Mod.bsa` nell’ordine di caricamento.
-
-```bash
-python3 HavokLiveEditor/research/graph_trace.py --data /percorso/Data \
-  --project-hkx "meshes/actors/MyCreature/MyProject.hkx" > /tmp/opencode/my-project.json
-```
-
-Controlla `character`, `rig`, `entry`, `origins`, `references` e `slots`.
-Per ogni clip confronta **Source → Character slots** con il binding attivo.
-`none` indica che il personaggio non elenca quel percorso; `missing HKX`
-indica che il file non è stato trovato. Sono due problemi distinti.
-Questa lettura non richiede NPC o cache. Per una prova dal vivo con HKX
-sciolti installati e AnimationData nel file unificato, indica la base NPC:
-
-```bash
-python3 HavokLiveEditor/research/actors.py --inspect-graph --project MyProject \
-  --actor-base 001234:MyMod.esp --graph-plugin MyMod.esp
-```
-
-Usa l’ID locale e il plugin che definisce l’NPC. Ripeti `--graph-plugin`
-per i plugin aggiuntivi **già attivi** nell’ordine di caricamento. Scegli
-un NPC con razza propria, senza template. Il launcher verifica il progetto
-della razza e crea due esemplari in QASmoke. La sostituzione del grafo e
-l’avanzamento a passi restano prove separate sul cavallo originale.
-
-## 3. Scegliere cosa modificare
-
-| Problema | Pannello | Prova decisiva |
-|---|---|---|
-| I piedi slittano a velocità costante | Graph / SpeedData | Confronta il ritmo della clip a parità di velocità nel mondo. |
-| Vuoi cambiare il limite di camminata o corsa | MOVT | Verifica **Returned** dopo una nuova lettura. Solo anteprima. |
-| L'attacco sposta troppo l'animale | AnimationData | Confronta **Predicted**, **World** e **Gap**. |
-| Il colpo arriva troppo presto | Event time | Confronta la sorgente HKX con **Last received** dopo il riavvio. |
-| L'IA stima male la portata in movimento | AnimationSetData | Attendi **AI confirmed**. |
-| Vuoi cambiare la posa o la durata di una clip | HKX | Verifica la revisione e lo stato **Preview**. |
-
-### Regolare la locomozione
-
-```bash
-python3 HavokLiveEditor/research/actors.py --project HorseProject --edit-speeddata
-```
-
-1. Seleziona B e premi **P** per tenerlo come confronto. Poi apri A.
-   **Insert** alterna Graph e MOVT. Per esercitarti senza poter salvare,
-   ometti `--edit-speeddata`: la curva di riferimento sarà quella dell'archivio.
-2. In Graph segui le letture finché riconosci andatura, stato e direzione.
-   Scegli un punto del segmento attivo con **←/→**. L'asse orizzontale è
-   la velocità richiesta **Y**; trascinando in verticale modifichi **X**,
-   l'ingresso della miscela di animazioni. Prova **PgDn** una volta (−0,5),
-   oppure **Shift** per la regolazione fine. **Esc** annulla il trascinamento.
-3. Alterna con **F8**. Attendi **HIT**, confronta **Sample → Effective**
-   e cerca **MATCH**. Osserva più passi a direzione e velocità **World XY**
-   simili. **Pending** significa che il segmento non è ancora stato usato.
-   Se manca il campionatore, la velocità di riferimento serve solo al confronto.
-4. **Undo/Redo** rivedono la modifica. **Home** o **Follow** scarta la bozza.
-   Per conservarla premi **Save to SpeedData**, attendi **Saved #N – shared**
-   e copia il percorso del registro di ripristino. Le letture corrispondenti
-   di entrambi gli attori usano subito il valore salvato.
-
-In MOVT scegli direzione con **←/→**, camminata/corsa con **G** e scala
-con **PgUp/PgDn**. Confronta **Actor** e **Returned**. Un movimento guidato
-dall'animazione può ignorare questi limiti. Cambiare attore annulla l'anteprima.
-[Curva del cavallo](../screenshots/2026-12-24-horse-curve.png) · [Dettagli](locomotion-inspector.md).
-
-### Accorciare l'affondo di un orso
-
-```bash
-python3 HavokLiveEditor/research/actors.py --project BearProject --edit-animationdata
-```
-
-Su A scegli `AttackLeft1`, imposta **Travel scale** a `0.75`, attiva
-**Preview actor** e premi **Replay attack**. Verifica che ci sia una nuova
-lettura in **Last travel**. Ripeti senza anteprima, poi su B con
-`AttackLeft1[Mirrored]`. Le due clip condividono il blocco di movimento 4:
-l'anteprima riguarda una clip su un attore, **Save to AnimationData** interessa entrambe.
-La distanza **World** può differire dalla previsione per rotazioni, miscele
-e collisioni. Cambiare **Motion duration** ridistribuisce i tempi delle chiavi
-di movimento; la clip e gli eventi conservano i propri tempi.
-[Traiettoria](../screenshots/2026-12-24-travel-bear.png).
-
-### Spostare HitFrame
-
-```bash
-python3 HavokLiveEditor/research/actors.py --project HorseProject --edit-animationdata
-```
-
-1. Seleziona `Attack2` e premi **Replay attack**. Annota il tempo locale in
-   **Last received**. **Use live** seleziona una volta la clip campionata.
-2. Scegli **Event time → HitFrame**. Controlla l'occorrenza, il file e tutti
-   gli utilizzatori. Nell'originale `HitFrame` è un'annotazione di
-   `animations/attack2.hkx` a circa `0.567` s; `returnToDefault` proviene da
-   `behaviors/horsebehavior.hkx`, 8 ms prima della fine. **Clone** può
-   includere anche le annotazioni. Lo stesso nome su più righe non implica
-   più colpi.
-3. Trascina il marcatore o inserisci un tempo assoluto, per esempio `0.9` s.
-   Scegli **una** modalità:
-
-   | Pulsante | Effetto |
-   |---|---|
-   | **Save synchronized** (predefinito) | Aggiorna la sorgente HKX e le voci compatibili della cache. |
-   | **Save HKX only** | Cambia il tempo nella sorgente; la cache può restare diversa. |
-   | **Save cache time only** | Cambia la sola occorrenza in cache. Il cavallo continua a ricevere il colpo al tempo HKX. |
-
-4. Esci, riapri con lo stesso comando e ripeti l'attacco su A e B. Dopo
-   il salvataggio sincronizzato cerca una ricezione intorno a `0.9` s, con
-   lo scarto di campionamento. È il tempo osservato sull'attore, non una
-   misura del danno. Se la sorgente è ambigua o condivisa tra progetti,
-   l'editor blocca la scrittura HKX. **Undo** riporta la bozza alla cache.
-   [Sorgenti e limiti](animation-data.md).
-
-### Provare un attacco scelto dall'IA
-
-```bash
-python3 HavokLiveEditor/research/actors.py --project HorseProject --inspect-sets --combat
-python3 HavokLiveEditor/research/actors.py --project HorseProject --edit-sets
-```
-
-Termina la prima sessione prima della seconda. In combattimento B è un
-cervo bersaglio. L'IA decide quando attaccare. In **Follow race owner**
-scegli un attacco da mischia con coppia di mani osservata e `HitFrame`
-positivo. Alterna **Preview attacker speed** e **Preview hit translation**.
-Attendi una nuova valutazione e **AI confirmed**; **Undo preview** richiede
-il ritorno al comportamento originale. **Save shared SetData** salva la
-scelta per tutti gli utenti della mappatura al prossimo avvio.
-[Interpretare la previsione](animation-sets.md).
-
-### Provare una clip HKX modificata esternamente
-
-```bash
-python3 HavokLiveEditor/research/actors.py --project HorseProject --reload-hkx Attack2 --export build/havok-live/prova.hkx
-python3 HavokLiveEditor/research/actors.py --project HorseProject --reload-hkx Attack2 --watch build/havok-live/prova.hkx
-```
-
-Usa un percorso nuovo fuori da `Data`. Modifica la copia esportata con un
-editor HKX SE, mantenendo scheletro, ordine delle tracce e binding. Salvala
-sullo stesso percorso. Premi **Replay attack**. **Waiting** indica che
-l'attore non ha ancora usato la revisione; **Preview** conferma la lettura.
-Una revisione non valida lascia attiva l'ultima accettata. Alterna
-**Preview actor**; per spostare la prova seleziona B e premi **Preview on this actor**.
-**Save shared HKX** scrive solo l'HKX. **Roll back saved HKX** ripristina
-il file. [Compatibilità ed esempi](idle-reload.md).
-
-## 4. Salvare e ripristinare
-
-**Save** negli editor interattivi scrive direttamente in `Data/meshes`:
-`speeddatasinglefile.txt`, `animationdatasinglefile.txt`,
-`animationsetdatasinglefile.txt` o il percorso HKX indicato. Se manca il
-file sciolto, il primo salvataggio parte dall'archivio originale e crea il
-file al percorso corretto. Il BSA resta intatto. Il profilo di gioco deve
-caricare i file sciolti. Il programma vede i file fisici e l'archivio
-originale; non ricostruisce l'ordine virtuale di un mod manager.
-
-Per AnimationData, SetData e HKX effettua un salvataggio per sessione.
-Per annullare una scrittura, esci dal gioco e sostituisci `JOURNAL` con il
-percorso stampato nel terminale. Esegui **solo** la riga pertinente:
-
-```bash
-python3 HavokLiveEditor/research/speed_write.py --rollback "JOURNAL"
-python3 HavokLiveEditor/research/animation_write.py --rollback "JOURNAL"
-python3 HavokLiveEditor/research/set_inspector.py --rollback "JOURNAL"
-```
-
-La seconda riga vale anche per HKX ed eventi (`event.json`). Annulla in
-ordine inverso. Se era la prima estrazione viene rimossa la copia sciolta;
-altrimenti torna la versione precedente. Se il file è cambiato dopo il
-salvataggio, confrontalo con il backup prima di procedere. Riapri e ripeti
-la prova iniziale per confermare il ripristino.
-
-## 5. Prove ripetibili
-
-Esegui `python3 HavokLiveEditor/research/actors.py` seguito da **una** delle
-opzioni seguenti. Queste prove usano dati temporanei: servono a verificare
-lo strumento. Per controllare una tua modifica riapri l'editor corrispondente.
-
-| Opzione | Che cosa verifica |
+| Obiettivo | Strumento |
 |---|---|
-| `--curve-smoke` | Modifica, salvataggio e riapertura di una curva. |
-| `--travel-smoke` | Affondo e movimento speculare dei due orsi. |
-| `--event-smoke` | Annotazione e trigger, cache e riavvio. |
-| `--set-edit-smoke` | Previsione IA, annullamento, salvataggio e riavvio. |
-| `--reload-smoke pose` | Sostituzione della posa e caricamento a freddo. |
-| `--graph-smoke bear` | Condizioni e passaggio tra behavior diversi. |
-| `--graph-smoke private` | A usa `Attack1` una volta, poi ripiega su `Attack2` per una destinazione non valida. B usa `Attack2` entrambe le volte. |
-| `--graph-smoke lifetime` | Scaricamento e ricreazione del grafo di A mentre B continua. |
-| `--graph-smoke transition` | Nuovo evento `HLE_Attack2` caricato all'avvio da un HKX di prova. |
-| `--graph-smoke replace` | Il gestore ricreato riusa il modello originale con B ancora attivo. |
-| `--graph-smoke stage` | Carica e scarta una copia modificata prima di attivarla. A e B completano due `Attack2` ciascuno sui grafi originali. |
-| `--graph-smoke swap --screenshot` | Sostituisce il grafo di A a riposo e poi ripristina quello originale. Solo durante la prova centrale `IdleChairSitting` avvia `Attack2` su A. B conserva lo stesso grafo. |
-| `--graph-smoke sync` | Ripete la sostituzione con `blendFast`. Verifica letture delle variabili, canali dell’attore, cache, ID degli eventi e tempi di ricezione prima, durante e dopo la modifica. |
-| `--graph-smoke course` | Dopo il cambio a riposo B parte 90 fotogrammi dopo A. Confronta canali, ritardo del selettore, SpeedData, blend successivo e spostamento reale prima del ripristino di A. |
+| Provare un limite diverso per la camminata o la corsa | F10 · MOVT |
+| Correggere lo scivolamento a una certa velocità | SpeedData |
+| Accorciare un affondo | AnimationData → Travel scale |
+| Anticipare o ritardare il colpo | AnimationData → Event time |
+| Cambiare la stima della portata da parte dell’IA | Attack sets |
+| Sostituire l’animazione durante il gioco | Live HKX |
 
-Per verificare la sostituzione, apri la [cattura di esempio](../screenshots/2026-12-24-graph-swap.png).
-Il progetto resta `HorseProject`, ma nel pannello **Graph** il percorso
-termina in `hle01behavior.hkx`. Cerca `IdleChairSitting #132`, passaggio
-`0 > 21` e `Attack2` con binding 1. È un evento di prova del cavallo,
-non modifica i record IDLE. Ripeti il controllo sui dati registrati con
-`python3 HavokLiveEditor/research/actors.py --graph-smoke swap --offline`:
-attendi sei attacchi verificati e tre generazioni distinte per A.
+> **Anteprima e salvataggio.** L’anteprima riguarda l’attore o il grafo selezionato. Il salvataggio modifica file condivisi. Caricare una partita precedente non ripristina i file.
 
-Dopo la prova dal vivo, riesegui `--graph-smoke sync --offline`. La prima
-richiesta usa di proposito il tipo sbagliato: **INT32 rejected** è l’esito
-previsto. La transizione in ingresso deve durare **0,10 → 0,20 → 0,10 s**
-su A e sempre **0,10 s** su B. `HitFrame` deve ancora arrivare a 0,566667 s
-sull’orologio della clip. La prova verifica i collegamenti col motore a
-riposo, senza avviare un’animazione di coppia. Usa `IdleChairSitting` solo
-come ingresso di questa prova: in uscita è associato alla gestione della seduta.
+## 1 · Installazione e avvio
 
-Per l’[inventario dei simboli delle creature](graph-debugger.md#engine-links),
-esegui `python3 HavokLiveEditor/research/graph_trace.py` e poi
-`python3 HavokLiveEditor/research/graph_sync.py`. Prima di associare nomi
-tra file diversi controlla **caseCollisions** e **variableTypeVariants**
-in `build/havok-live/graph-symbols.json`.
+Controlla **Proprietà → Dettagli** di `SkyrimSE.exe`. Serve la versione **1.7.104.0**. La 1.6.1170 e Skyrim VR non sono compatibili.
 
-Per confrontare i risultati annota **progetto, clip, attori A/B, stato
-iniziale, valore originale, modifica, misura su A, misura su B, misura dopo
-il ripristino**. Se manca una lettura, ripeti da uno stato compatibile:
-un comando inviato senza effetto osservabile non è una prova riuscita.
+1. Installa [SKSE64 2.3.1](https://skse.silverlock.org/), [Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe) e [Address Library v13](https://www.nexusmods.com/skyrimspecialedition/mods/32444) per la versione indicata.
+2. Scarica **HavokLiveEditor-win64.zip** dalle [release](https://github.com/aerisarn-two/HavokLiveEditor/releases). L’archivio del codice sorgente non contiene la DLL.
+3. Con **MO2**, installa l’archivio e attiva la mod nel profilo scelto. Con **Vortex**, installa, abilita ed esegui il deploy. Per l’installazione manuale estrai lo ZIP direttamente in `Data`.
+4. Verifica che il gioco veda `HavokLiveEditor.dll` e `versionlib-1-7-104-0.bin` in `Data\SKSE\Plugins`.
+5. Avvia **SKSE** dal gestore delle mod oppure esegui `skse64_loader.exe`. Carica una partita vicino alla creatura e chiudi i menu. L’editor funziona interamente dentro Skyrim.
+
+### Scegli come iniziare
+
+![Due cavalli con lo stesso progetto e identificativi diversi](../screenshots/creature-guide/actors.png)
+
+- **F10** apre l’elenco degli attori per provare i limiti di movimento.
+- Seleziona la creatura con **↑/↓**. **Invio** apre i limiti di movimento. **F6** apre **Creature tools** e rileva il progetto dall’attore. Scegli lo strumento con **←/→** e, per Live HKX, la clip con **PagSu/PagGiù**. Premi **Invio** o fai clic su **Start editing**.
+- **F6** cambia strumento. **F10** torna all’elenco completo. **Fine** chiude l’editor. Puoi riaprirlo con **F10** senza uscire da Skyrim. Cambiare strumento o chiudere l’editor annulla anteprime e bozze non salvate.
+
+L’editor elimina periodicamente le vecchie misure, mantenendo la bozza e l’anteprima. Se carichi una partita, l’editor si chiude. Premi **F10** per riaprirlo. Riavvia Skyrim per verificare le modifiche a file che il gioco ha già in memoria.
+
+## 2 · Regolare la camminata di un cavallo
+
+1. Premi **F10** vicino a un cavallo che cammina su terreno piano. Selezionalo con **↑/↓** e **Invio**, oppure fai clic sulla riga. Verifica l’identificativo e il progetto `HorseProject`.
+2. Per un confronto, apri un altro cavallo, premi **P** per tenerlo come riferimento e torna al primo. Confronta la stessa direzione e andatura.
+3. Scegli **Forward** con **←/→** e **Walk** con **G**. Premi **PagGiù** una volta per impostare il 95%. Premi **F8** e attendi **Preview read**.
+4. Osserva **World XY** mentre il cavallo cammina. Premi ancora **F8** per tornare all’originale. **Home** azzera la modifica.
+
+![Il limite di camminata in avanti passa da 125,1 a 93,7; la corsa resta a 450](../screenshots/creature-guide/horse.png)
+
+Nell’esempio il limite è sceso al **74,9%**. **MOVT** indica il valore del tipo di movimento, **Actor** quello risolto per l’attore, **Scale %** la percentuale richiesta e **Returned** l’ultimo valore letto dal controllo del movimento. **Pending read** significa che il gioco non ha ancora richiesto il nuovo valore.
+
+**PagSu/PagGiù** regola cinque punti percentuali; con **Maiusc** il passo è 0,1. Un valore nullo rimane nullo. Se la camminata superasse la corsa, restano i valori originali. Un cavallo fermo può ricevere un limite diverso senza muoversi. **World XY** misura lo spostamento orizzontale effettivo in unità al secondo.
+
+MOVT è solo un’anteprima. Cambiare attore, chiudere il dettaglio con **Backspace** o terminare la sessione la annulla.
+
+## 3 · Adattare l’andatura alla velocità
+
+Seleziona un cavallo che avanza a velocità costante e apri **F6 → SpeedData**. Osserva se lo zoccolo rimane fermo durante l’appoggio.
+
+![Curva del trotto, punto 12, velocità richiesta 277,07](../screenshots/creature-guide/speed.png)
+
+1. **Follow** segue lo stato e la direzione correnti. Per il trotto dell’esempio scegli stato `60`, direzione `0` (avanti) e punto `12`.
+2. Sull’asse orizzontale trovi **Y**, la velocità richiesta. In verticale trovi **X**, il valore che regola la combinazione delle animazioni. Seleziona un punto con **←/→** e regola X con **PagSu/PagGiù** di 0,5, oppure di 0,1 tenendo **Maiusc**.
+3. Premi **F8** per il confronto o trascina il punto in verticale per un’anteprima immediata. **Undo** e **Redo** annullano e ripetono le modifiche alla bozza. **Home** la azzera. **Ins** alterna grafo e MOVT.
+4. A parità di **Goal**, confronta **Sample** ed **Effective**. Nell’esempio si passa da 282,976 a 278,686. **MATCH** conferma che il grafo ha registrato il valore. Confronta il ritmo della clip a velocità **World XY** simile.
+
+Se la creatura usa un altro tratto della curva, attendi l’andatura corretta. **No speed query** indica che in quell’aggiornamento il gioco non ha interrogato la curva.
+
+**Save to SpeedData** salva un punto alla volta. Gli altri grafi interessati possono usare la modifica già dalla richiesta successiva. Salva prima di passare a un altro punto e verifica di nuovo dopo il riavvio.
+
+## 4 · Accorciare un affondo
+
+Seleziona un cavallo, apri **F6 → AnimationData** e scegli `Attack2`. **Use live** segue la clip attiva, che potrebbe essere un’animazione di riposo.
+
+![Travel scale a 0,75 e anteprima attiva](../screenshots/creature-guide/motion.png)
+
+1. Controlla **Key** e **users**: più clip possono condividere il movimento. La linea chiara indica l’originale, quella colorata la bozza.
+2. Imposta **Travel scale** a **0,75** e attiva **Preview actor**. Usa **Replay attack** se disponibile, altrimenti attendi l’attacco. Il gioco può ignorare la richiesta.
+3. Verifica attacco e fattore in **Last agent read**. Disattiva l’anteprima e ripeti dalla stessa posizione. **Undo** ripristina il valore.
+
+![Attacco dell’orso: 74,73 unità previste e 73,01 osservate](../screenshots/creature-guide/travel.png)
+
+**Last travel** confronta il percorso previsto con quello reale. L’anello indica la partenza. Nell’esempio lo scarto è 1,72 unità. Curve, collisioni e combinazioni di clip possono modificare la distanza effettiva.
+
+**Save to AnimationData** salva il movimento condiviso. Nell’orso originale `AttackLeft1` e la variante speculare usano entrambe la chiave 4. Dopo il riavvio prova i due lati.
+
+## 5 · Spostare HitFrame e modificare le chiavi
+
+Seleziona un cavallo e scegli **F6 → AnimationData → Attack2 → Event time**. Scorri gli eventi con **< / >** fino a **HitFrame**. Il tempo è espresso in secondi dall’inizio della clip.
+
+![HitFrame da 0,56667 s a 0,90 s con salvataggio sincronizzato](../screenshots/creature-guide/event.png)
+
+L’esempio propone **0,90 s** invece di **0,56667 s**. Prima di salvare, ripeti l’attacco e annota **Last received**. Dopo la conferma riavvia e ripeti il confronto. Il gioco registra la ricezione durante un aggiornamento, quindi il valore può differire leggermente da quello impostato.
+
+| Comando | Effetto |
+|---|---|
+| **Save synchronized** | Sposta sia l’evento HKX sia il tempo in cache. È la scelta predefinita. |
+| **Save HKX only** | Cambia solo l’annotazione nell’animazione o il trigger nel behavior. |
+| **Save cache time only** | Cambia solo la voce in cache. La clip continua a inviare l’evento al tempo originale. |
+
+Inserisci un tempo assoluto anche per i trigger relativi alla fine. Rispetta gli eventi adiacenti. Se la sorgente manca, è condivisa o è ambigua, l’editor blocca la modifica dell’HKX.
+
+**Cached playback** cambia il ritmo in cache. **Motion duration** ridistribuisce i tempi delle chiavi di movimento. **Translation X/Y/Z** modifica una coordinata; **Rotation yaw delta** aggiunge una rotazione in gradi. Seleziona la chiave con **< / >**. In questo pannello solo **Travel scale** offre l’anteprima del movimento.
+
+## 6 · Cambiare la previsione dell’IA
+
+Apri **Attack sets** vicino a una creatura impegnata in mischia. **MovingAttack** determina se l’IA stima la distanza usando lo spostamento al momento del colpo o la velocità dell’attaccante.
+
+![L’IA ha confermato il passaggio da 0 a 1 per Attack2](../screenshots/creature-guide/sets.png)
+
+1. Lascia attivo **Follow race owner**. Controlla mani, proprietario, set ed evento. Per il cavallo prova `attackStart_Attack2`. L’IA consulta la prima clip associata.
+2. Attendi una **last melee observation** con HitFrame positivo. Il semplice caricamento o la riproduzione dell’attacco non dimostrano che l’IA lo abbia valutato.
+3. Scegli **Preview attacker speed** o **Preview hit translation**. Se appare **Pending AI check**, attendi un’altra valutazione dello stesso attore con lo stesso equipaggiamento.
+4. **AI confirmed** conferma la nuova lettura. Usa **Undo preview** per confrontare e attendi una nuova valutazione.
+
+**Save shared SetData** si abilita dopo la conferma. Al riavvio la modifica vale per tutti gli utenti dell’associazione. Danni, tempo del colpo e animazione restano separati. Se il combattimento termina prima del controllo, riprova in un altro incontro.
+
+## 7 · Sostituire un HKX a gioco avviato
+
+Seleziona un cavallo e scegli **F6 → Live HKX → Attack2**. Serve il file di un’animazione, non lo scheletro, il grafo di comportamento o l’intero progetto.
+
+![Campionamento della clip del cavallo selezionato](../screenshots/creature-guide/live.png)
+
+A **0,667 s** il baricentro del cavallo modificato è più alto di 7 unità: **110,554** contro **103,554** nel cavallo di confronto. Confronta lo stesso osso allo stesso istante.
+
+1. Premi **Start editing** e verifica l’identificativo in alto. Per spostare l’anteprima su un altro cavallo, selezionalo e scegli **Preview on this actor** oppure premi **F8**.
+2. Usa **Replay attack** o **F7** quando disponibile. Il comando riguarda il cavallo evidenziato: per confrontare l’originale seleziona un secondo cavallo e premi **F7** senza spostare l’anteprima. Per le altre clip attendi il movimento. Se l’originale è compresso, Skyrim deve riprodurlo per estrarne i fotogrammi. Ripeti finché il contatore è completo.
+3. In Esplora file apri `%LOCALAPPDATA%\HavokLiveEditor\Work`. Individua il nome esatto indicato da **Watcher**. Ogni sessione crea un file distinto.
+4. Conserva una copia dell’esportazione come modello. Salva l’animazione modificata in formato **HKX Skyrim SE interleaved non compresso** sul file osservato, oppure sostituiscilo con un file compatibile. Mantieni nome ed estensione. Lascia aperto il gioco. Per l’anteprima non scrivere in `Data`.
+5. Torna in Skyrim e riproduci la clip. **Revision** indica che il file ha superato i controlli. **Waiting for matching clip sample** significa che l’attore non l’ha ancora usato. Cerca **Preview** sul bersaglio e alterna con **F8** per il confronto con **Original**. L’altro attore deve continuare a usare l’originale.
+
+## 8 · Verificare e salvare l’animazione
+
+Inizia con una piccola modifica alla posa, lasciando invariati durata, tracce ed eventi.
+
+- Mantieni una sola animazione e un solo binding. Conserva nome dello scheletro, tipo di fusione, numero e ordine delle tracce, corrispondenze con le ossa e canali float. Usa valori finiti e rotazioni normalizzate.
+- Conserva tracce, testo, numero e ordine delle annotazioni. Lo spostamento richiede una sorgente univoca compatibile. Il movimento estratto deve avere la durata della clip.
+- Servono almeno due fotogrammi e al massimo **32 MiB decodificati**. Per clip compatibili senza tagli né durata imposta, la durata può andare da **¼ a 4 volte** l’originale.
+- L’editor esporta le spline caricate dal gioco. Il file sostitutivo deve essere **interleaved**. Cambiare soltanto l’estensione non basta.
+
+**Rejected** mantiene attiva l’ultima revisione valida. Correggi il file e salvalo di nuovo. Se il gioco segnala un’incompatibilità di tempi o trigger, ripristina la durata e i tempi originali. Gli HKX condivisi tra progetti consentono solo l’anteprima.
+
+Dopo aver visto la nuova revisione sul bersaglio, scegli **Save shared HKX**. Viene salvata solo l’animazione. Verifica separatamente movimento in cache, eventi e set d’attacco al riavvio.
+
+**Roll back saved HKX** ripristina il file su disco nella stessa sessione. Disattiva **Preview actor** per togliere anche l’anteprima locale e riavvia.
+
+## 9 · Ripristino e problemi comuni
+
+I salvataggi producono file sciolti in `Data\meshes`. L’editor legge `Skyrim - Animations.bsa` e i file sciolti visibili nel profilo. Se un altro archivio fornisce la versione vincente, rendila disponibile come file sciolto prima di intervenire. Usa un profilo di prova scrivibile e verifica la cartella **Overwrite** di MO2 o la destinazione del deploy.
+
+| Strumento | File sotto `Data\meshes` |
+|---|---|
+| SpeedData | `speeddatasinglefile.txt` |
+| AnimationData | `animationdatasinglefile.txt` |
+| Attack sets | `animationsetdatasinglefile.txt` |
+| Live HKX o sorgente di un evento | Il file `.hkx` corrispondente sotto `actors` |
+
+### Annullare un salvataggio condiviso
+
+1. Mantieni lo stesso profilo e ordine di caricamento. Premi **F10**, seleziona un attore e apri **Creature tools** con **F6**.
+2. Sotto **Last shared save** scegli **Restore last save… → Restore files**. Il ripristino riguarda l’ultima modifica condivisa, indipendentemente dalla creatura selezionata. Attendi la conferma e riavvia.
+3. L’editor ripristina il file precedente o rimuove quello creato dall’archivio. Se un altro strumento ha cambiato i file, controlla il conflitto prima di procedere.
+
+Le copie di sicurezza sono in `%LOCALAPPDATA%\HavokLiveEditor\History`. Conservale anche se rimuovi la DLL: disinstallare il plugin non annulla i salvataggi. AnimationData, Attack sets e Live HKX consentono un salvataggio condiviso per sessione; SpeedData può salvare più punti in successione.
+
+### Se qualcosa non funziona
+
+- **Il pannello non appare:** verifica versione e installazione. Usa `getskseversion` nella console, controlla `Documents\My Games\Skyrim Special Edition\SKSE\skse64.log` e chiudi la console.
+- **Manca la creatura:** avvicinati, attendi che si muova e premi **F10** per vedere tutti gli attori.
+- **La modifica non compare:** riavvia, controlla il file che ha la precedenza e ripeti la stessa andatura o lo stesso attacco. Una mod o un generatore di cache potrebbe avere sostituito il file.

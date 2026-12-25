@@ -4,6 +4,48 @@ Run commands from `~/Dev/skyrim`. Use the unpacked executable specified in
 the workspace's `AGENTS.md`; stop if absent. No cross-version address assumptions.
 The 1.6.1170 notes in HKSK describe candidate behavior, not verified addresses here.
 
+## In-process editor
+
+2026-12-25, Steam 1.7.104.0 x64, SKSE 2.3.1, Address Library v13. No new
+relocations. The [Windows archive test](../editor/README.md) linked NativeAOT
+`Editor.lib` SHA-256 `5a196095ab702f7f6ab78f310672ba14bfa951d1f8188b66cc007f0f151270ca`.
+The original raw LZ4 attempt failed on the framed stream; switched to LZ4
+Streams. With a disposable copy of Skyrim - Animations.bsa the test passed
+HorseProject state 60 heading 0 point 12 X=270, Attack2 travel 0.75,
+synchronized HitFrame 0.9 s (cache and animation), MovingAttack 0→1 and
+interleaved Attack2 write/watch. Each restore removed the generated overrides.
+The archive test substitutes identity transforms for the live sampler.
+
+The initial in-game picker opened from the Release DLL without a file-backed
+session. The live test used two EncHorseGrey actors in a disposable game.
+IDs 59253/59257 (RVA 0xae8210/0xae87d0), 65539/65509 (0xc4ca40/0xc4a1b0).
+First export of Attack2 filled 41 frames × 53 tracks but failed the rotation
+or scale check. Normalizing only near-unit sampled game rotations fixed the
+export. External revisions still require normalized rotations. The archive
+test now includes truncation, rejection, refusal of a stale save and recovery
+on the next complete revision. All nine stages and 81 research tests passed.
+
+Input focus was intermittent during WineDbg stops. A separate local fixture
+replaced keyboard reads, spawned test actors and copied the DX11 back buffer.
+It is not the package DLL. In the Bannered Mare run (fixture SHA-256
+`cf4f7021126aab860fce95295b29e4fe2052ace47c80eb351b859a6bdc2ea849`),
+F10 → horse FF000830 → F6 resolved HorseProject automatically. Live HKX /
+Attack2 binding 1 exported 41 × 53 transforms (108,256 bytes). The engine
+sampled revision 1. F10 returned to the browser and AnimationData recorded
+43 samples in the same process. End cleared the session; F10 reopened it
+with 268 new samples. Only one horse was visible in that run.
+
+The QASmoke fixture (`22640c93a4634bf6c2d258e35c9494fe81468121c81e676b475aa9de0e940e72`)
+replayed the same attack on both horses. At 0.667 s (draw 304) the
+[Horse_COM result](../screenshots/creature-guide/live.png) was 110.554
+on FF000807 and 103.554 on FF00080A; scene transforms were 110.389 and
+103.389. Only the target sampled revision 1. The save wrote
+`meshes/actors/horse/animations/attack2.hkx` SHA-256
+`0a981ae688afc12e9104c0fd7eca91c5c0ae1aafa409aea6cf3fbc7ab4db8be2`.
+After F8, both had the original 103.554 (scene 103.389) at the same clock
+on draw 470. The uninstrumented local Release build at `1aa47dd` was
+`44a83129470f472f606b930b20b5dba486f85753ce0248ea9369c33d8532d55d`.
+
 ## Standalone SKSE inspector
 
 2026-12-25, Steam 1.7.104.0, SKSE 2.3.1 Debug under WineDbg, Address Library

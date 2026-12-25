@@ -1,352 +1,219 @@
-# Havok Live Editor · Modifying Creatures and Testing Them In-Game
+# Havok Live Editor
 
-[Italiano](manuale.md) · [Project list](creature-table.md) · [Actor gallery](../screenshots/2026-12-24-actor-controls/README.md)
+**Creature editing guide · 0.2.0**\
+Skyrim Special Edition 1.7.104.0 · Steam · Windows x64
 
-## Quick start · Standard SKSE installation
+A horse can slide because its legs are cycling too quickly or because its controller is moving it too slowly. Start by measuring both. Then change one thing, watch the same movement again and decide whether the improvement belongs in a shared file.
 
-Use **Skyrim Special Edition 1.7.104.0** (Steam, Windows x64), [SKSE 2.3.1](https://skse.silverlock.org/),
-[Address Library v13](https://www.nexusmods.com/skyrimspecialedition/mods/32444) for that runtime
-and the [Visual C++ x64 runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe).
-The DLL checks the exact game version.
+![Creature tools for a selected horse](../screenshots/creature-guide/picker.png)
 
-1. Download **HavokLiveEditor-win64.zip** from [GitHub Releases](https://github.com/aerisarn-two/HavokLiveEditor/releases).
-   Install the ZIP as a mod or extract it under `Data`. Check for
-   `Data/SKSE/Plugins/HavokLiveEditor.dll` and `versionlib-1-7-104-0.bin` in the same folder.
-2. Launch `skse64_loader.exe` through your usual profile. Load a save and stand near the
-   actor you want to inspect. Close the menus and press **F10** with the game in focus.
-3. Use **↑/↓** to select a reference and **Enter** to inspect it. **P** pins a comparison.
-   The same reference can have two graphs. Use the **Ref** and **Project** columns to tell them apart.
+### Choose the tool for the job
 
-![The Actors list with two player graphs in the Bannered Mare](../screenshots/standalone/actors.png)
-
-**One capture per launch.** All actors share 8,192 samples, so crowded cells fill the
-buffer quickly. **End**, loading another save or starting a new game stops an active
-capture and clears the preview. Restart Skyrim to capture again.
-
-## Preview a movement limit
-
-Wait for **Stock read**. Leave **All** and **Both** selected and press **PgDn** once
-to stage 95%. Press **F8**. **Pending read** means the controller has yet to ask
-for the new values. At **Preview read**, compare **Actor** with **Returned**.
-These are walk/run limits. **World XY** measures actual horizontal travel in units per second.
-
-![Preview read with all limits scaled to 95 percent](../screenshots/standalone/movt.png)
-
-In the **Forward** row the controller received `78.4/335.1` instead of `82.5/352.8`.
-The player is idle. After undo, **Returned** matches **Actor** again, even though
-the draft still shows 95%.
-
-![Stock read after undo](../screenshots/standalone/undo.png)
-
-Use **←/→** to choose a direction and **G** to cycle Walk, Run and Both.
-**PgUp/PgDn** change the scale by 5 percentage points, or 0.1 with **Shift**.
-Press **F8** again and wait for **Stock read**. **Home** resets the draft.
-**Backspace** returns to the list. Switching actors also cancels the preview.
-
-The standard installation offers the actor list, live readings and a temporary MOVT preview.
-It writes no game assets. See the [illustrated installation guide](../README.md) for troubleshooting.
-
-## Laboratory workflow
-
-The numbered sections below require the separate Linux/Wine development workspace,
-including the SKSE debug launcher, HKSK and Replay. These tools are outside the plugin ZIP.
-The launcher creates a disposable game directory and supplies the data for the additional panels.
-
-**Edit the project and use two actors to measure the result.**
-For your first test, preview the change on horse A and keep horse B as a control.
-Compare the same movement on both horses. After a shared save, restart
-and verify that **both** load the change.
-
-## 1. First test with temporary game files
-
-These commands are for the Linux workspace already set up with Skyrim SE
-1.7.104.0, SKSE 2.3.1 Debug, CommonLib and Address Library v13.
-Use the graphical desktop and start one session at a time. The program calls
-`./debug-skse.sh runtime` in the dedicated Wine prefix. If it finds an existing
-`SkyrimCustom.ini` in the profile's Documents folder, it stops.
-[Prerequisites and environment](../research/README.md#gameplay-probes).
-
-```bash
-cd ~/Dev/skyrim
-export DOTNET_ROOT="$HOME/.dotnet"
-bash HavokLiveEditor/build.sh
-python3 HavokLiveEditor/research/verify.py
-python3 HavokLiveEditor/research/actors.py --graph-smoke horse --screenshot
-```
-
-The test sets up two horses in cell `QASmoke`, sends the same attack 30 video
-frames apart and exits on its own. Look for two results with different actor IDs
-and graphs, the same `template`, different `clone` values, `binding: 1` and transitions
-**0 → 21 → 0**. The check also verifies receipt of `HitFrame` and
-`returnToDefault`. To repeat the analysis without opening Skyrim:
-
-```bash
-python3 HavokLiveEditor/research/actors.py --graph-smoke horse --offline
-```
-
-Results are in `build/havok-live/graph-horse.{json,log,png}`. Keep a copy
-before repeating the same test. `--offline` reads the last capture: to verify
-a save you need a **new process**.
-
-## 2. Choose the actor and read the graph
-
-```bash
-python3 HavokLiveEditor/research/actors.py --project HorseProject --inspect-graph
-```
-
-1. In **Actors** select a row with the mouse or **↑/↓**, then **Enter**.
-   Note the actor ID and the graph number `G`. **Backspace** closes the panel,
-   **End** terminates the test. The session also ends on its own.
-2. Choose **Event → HitFrame → Arm trace** and press **Replay Attack2**.
-   In **States** look for `RootBehavior` 21, `Attack1Behavior` 1 and the clip
-   `Attack2`. In **Signals** verify the state change: sending the event alone
-   does not prove the actor actually attacked.
-3. Use **<** and **>** to compare samples before and after the event.
-   **Variables** highlights changes, **Source** shows the file and links.
-   **Go live** returns to the present. Repeat on the second actor.
-4. **Hold trace** freezes the display. To actually advance one step, on the
-   first horse with original data press **Hold graph after HitFrame** before
-   **Replay Attack2**, then **Step graph** and **Resume**. The world keeps
-   moving; the hold expires after 120 video frames.
-
-`T` identifies a shared template and `C` an active clone. If the engine
-recreates the graph, select its new row. IDs are local to the current session.
-[On-screen example](../screenshots/2026-12-24-graph-horse.png) ·
-[Debugger guide](graph-debugger.md).
-
-### Test a private transition on the first horse
-
-Run the command above with stock HKX and AnimationData. Click **Go live** if
-the trace is held and wait for `RootBehavior` to reach state 0.
-On the first horse press **Preview Attack2 -> Attack1 once**. This sends
-the attack automatically. Look for `attackStart_Attack2 #129` together with
-**Private Attack1**, nested state 0 and `Attack1` with binding 0. Wait for the
-return to state 0 and press **Replay Attack2**: you should see nested state 1
-and binding 1 again. Repeat the normal attack on B.
-
-The test uses two transitions already present and lasts a single attack. It does
-not save the graph. **Cancel private preview** cancels a pending request without
-interrupting an attack already started. **Source** continues to show the
-original file. [In-game example](../screenshots/2026-12-24-graph-private.png).
-
-### Open a creature project from a mod
-
-Start with the project HKX, not a behavior filename. This example reads
-loose files from the mod's Data directory over the stock animation archive.
-Use `--bsa /path/to/Mod.bsa` for additional archives, in load order.
-
-```bash
-python3 HavokLiveEditor/research/graph_trace.py --data /path/to/Data \
-  --project-hkx "meshes/actors/MyCreature/MyProject.hkx" > /tmp/opencode/my-project.json
-```
-
-Check `character`, `rig`, `entry`, `origins`, `references` and `slots`.
-For a clip, compare **Source → Character slots** with its live binding.
-`none` means the character does not list that path; `missing HKX` means
-the resolver could not find the file. The two can occur independently.
-This read-only inspection needs no NPC or cache. For a live test with
-installed loose HKX and merged AnimationData, choose an NPC base explicitly:
-
-```bash
-python3 HavokLiveEditor/research/actors.py --inspect-graph --project MyProject \
-  --actor-base 001234:MyMod.esp --graph-plugin MyMod.esp
-```
-
-Use the local NPC ID and its defining plugin. List additional **already
-active** plugins in load order with repeated `--graph-plugin`. The NPC
-must have its own race data, not a template. The launcher checks the
-race graph and spawns two copies in QASmoke. Graph replacement and clock
-stepping remain separate stock horse experiments.
-
-## 3. Choose what to modify
-
-| Problem | Panel | What to check |
+| What you see | Open | What changes |
 |---|---|---|
-| Feet slide at constant speed | Graph / SpeedData | Compare playback rates at the same world speed. |
-| Walk or run speed limit needs adjusting | MOVT | Check **Returned** after a new read. Preview only. |
-| Attack moves the animal too far | AnimationData | Compare **Predicted**, **World** and **Gap**. |
-| Hit lands too early | Event time | Compare the HKX source with **Last received** after restart. |
-| AI misjudges range while moving | AnimationSetData | Wait for **AI confirmed**. |
-| Pose or clip duration needs adjusting | HKX | Check the revision and **Preview** status. |
+| A creature walks or runs too fast | F10 · MOVT | One actor’s movement limits, temporarily |
+| Feet slide at a particular speed | SpeedData | The animation blend at a requested speed |
+| An attack carries the creature too far | AnimationData | Travel stored for that motion |
+| The hit arrives early or late | AnimationData → Event time | The event source, its cached time, or both |
+| The AI judges attack distance poorly | Attack sets | The prediction used for one attack mapping |
+| The pose or clip itself needs replacing | Live HKX | A working animation, previewed on one actor |
 
-### Adjust locomotion
+> **Preview first.** A preview changes the selected actor or graph. A save changes a file used by other creatures too. Loading an older game save does not restore animation files.
 
-```bash
-python3 HavokLiveEditor/research/actors.py --project HorseProject --edit-speeddata
+### Your first session
+
+Press **F10**, select a walking horse and press **Enter** for movement limits. Press **F6** for the other tools. HLE reads the project from the creature. You can try another tool or creature without leaving Skyrim.
+
+## 1 · Install and open the editor
+
+Check `SkyrimSE.exe` under **Properties → Details**. The supported file version is **1.7.104.0**. Other versions, including 1.6.1170 and VR, cannot load this build.
+
+### Set up SKSE
+
+1. Install [SKSE64 2.3.1](https://skse.silverlock.org/), the [Visual C++ x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe) and [Address Library v13](https://www.nexusmods.com/skyrimspecialedition/mods/32444) for this game version.
+2. From [Releases](https://github.com/aerisarn-two/HavokLiveEditor/releases), download **HavokLiveEditor-win64.zip**. Choose the plugin ZIP rather than the source archive.
+3. **MO2:** install the archive and tick the mod in the active profile. **Vortex:** install, enable and deploy. **Manual:** extract directly into the game’s `Data` folder.
+4. Check the files visible to the game. Both of these belong under the same `Plugins` folder:
+
+```
+Data\SKSE\Plugins\HavokLiveEditor.dll
+Data\SKSE\Plugins\versionlib-1-7-104-0.bin
 ```
 
-1. Select B and press **P** to keep it as reference. Then open A.
-   **Insert** toggles between Graph and MOVT. To practice without saving,
-   omit `--edit-speeddata`: the reference curve will come from the archive.
-2. In Graph follow readings until you recognize gait, state and direction.
-   Pick a point on the active segment with **←/→**. The horizontal axis is the
-   requested speed **Y**; dragging vertically changes **X**, the animation blend
-   input. Try **PgDn** once (−0.5), or **Shift** for fine adjustment.
-   **Esc** cancels the drag.
-3. Toggle with **F8**. Wait for **HIT**, compare **Sample → Effective** and
-   look for **MATCH**. Compare several strides at the same heading and similar
-   **World XY** speed. **Pending** means the segment has not been used yet. If the
-   sampler is missing, the reference speed is only for comparison.
-4. **Undo/Redo** step through your edits. **Home** or **Follow** discards the draft.
-   To keep it press **Save to SpeedData**, wait for **Saved #N – shared** and
-   copy the rollback journal path. Matching readings on both actors immediately
-   use the saved value.
+5. Launch **SKSE** from the mod manager, or run `skse64_loader.exe` for a manual installation. Load a save and close the menus. The plugin runs entirely inside Skyrim.
 
-In MOVT choose direction with **←/→**, walk/run with **G** and scale with
-**PgUp/PgDn**. Compare **Actor** and **Returned**. An animation-driven movement
-may ignore these limits. Switching actors cancels the preview.
-[Horse curve](../screenshots/2026-12-24-horse-curve.png) ·
-[Details](locomotion-inspector.md).
+### Pick an actor, then a tool
 
-### Shorten a bear lunge
+![Actors list with two horses using the same project but different reference IDs](../screenshots/creature-guide/actors.png)
 
-```bash
-python3 HavokLiveEditor/research/actors.py --project BearProject --edit-animationdata
-```
+- **F10** opens **Actors**. Select the creature with **↑/↓**. Press **Enter** for movement limits or **F6** for **Creature tools**.
+- Choose a tool with **←/→** and, for Live HKX, a clip with **PgUp/PgDn**. Click **Start editing** or press **Enter**. HLE follows the selected creature and shows others using the same project.
+- **F6** changes tools. **F10** returns to all actors. **End** closes the editor. Reopen it with **F10**. Switching tools or leaving the editor clears local previews and unsaved drafts.
 
-On A choose `AttackLeft1`, set **Travel scale** to `0.75`, enable
-**Preview actor** and press **Replay attack**. Check **Last travel** for a
-new reading. Repeat without preview, then on B with `AttackLeft1[Mirrored]`. The
-two clips share movement block 4: the preview affects one clip on one actor,
-**Save to AnimationData** affects both. The **World** distance may differ from the prediction due
-to rotations, blends and collisions. Changing **Motion duration** redistributes
-movement key timings; the clip and events keep their own timings.
-[Trajectory](../screenshots/2026-12-24-travel-bear.png).
+> The editor periodically clears old measurements while keeping your draft and preview. Loading another save closes the editor. Press **F10** to reopen it. Restart Skyrim to check saved files that the game has already cached.
 
-### Move HitFrame
+## 2 · Set a horse’s walking speed
 
-```bash
-python3 HavokLiveEditor/research/actors.py --project HorseProject --edit-animationdata
-```
+Use **F10** for a reversible test. Find a horse on level ground with room to walk. Stand close enough for its animation to update.
 
-1. Select `Attack2` and press **Replay attack**. Note the local time in
-   **Last received**. **Use live** selects the sampled clip once.
-2. Choose **Event time → HitFrame**. Check the occurrence, the file and all
-   users. In the original `HitFrame` is an annotation in `animations/attack2.hkx`
-   at about `0.567` s; `returnToDefault` comes from `behaviors/horsebehavior.hkx`,
-   8 ms before the end. **Clone** may include annotations too. The same name on
-   multiple rows does not imply multiple hits.
-3. Drag the marker or enter an absolute time, for example `0.9` s. Choose
-   **one** mode:
+1. Select the horse with **↑/↓** and **Enter**, or click its row. Check the actor ID and `HorseProject`. Identical names can belong to different references.
+2. For a comparison, open a second horse and press **P** to pin it. Return to the first horse. Use the same gait and direction on both.
+3. Select **Forward** with **←/→** and **Walk** with **G**. Press **PgDn** once to stage 95%. Press **F8**, then wait for **Preview read**.
+4. Watch **World XY** while the horse walks. Press **F8** again to compare with the original and **Home** to reset the draft.
 
-   | Button | Effect |
-   |---|---|
-   | **Save synchronized** (default) | Updates the HKX source and compatible cache entries. |
-   | **Save HKX only** | Changes the time in the source; the cache may remain different. |
-   | **Save cache time only** | Changes only the cache occurrence. The horse still receives the hit at the HKX time. |
+![HorseDefault: forward walk changed from 125.1 to 93.7 while run stays 450](../screenshots/creature-guide/horse.png)
 
-4. Exit, reopen with the same command and repeat the attack on A and B. After
-   the synchronized save look for receipt around `0.9` s, within sampling
-   tolerance. This is the observed time on the actor, not a damage measurement.
-   If the source is ambiguous or shared across projects, the editor blocks the
-   HKX write. **Undo** reverts the draft to the cache.
-   [Sources and limits](animation-data.md).
+The example shows a larger edit. At **74.9%**, the controller received **93.7** instead of **125.1** units per second for forward walking. Forward running stayed at **450**.
 
-### Test an AI-chosen attack
+### Read the result
 
-```bash
-python3 HavokLiveEditor/research/actors.py --project HorseProject --inspect-sets --combat
-python3 HavokLiveEditor/research/actors.py --project HorseProject --edit-sets
-```
-
-Close the first session before starting the second. In combat, B is a deer
-that serves as the target. The AI decides when to attack. In **Follow race owner**
-choose a melee attack that matches the observed hand types and has a positive
-`HitFrame` time. Switch between **Preview attacker speed**
-and **Preview hit translation**. Wait for a new evaluation and **AI confirmed**;
-**Undo preview** requests the original behavior at the next AI check.
-**Save shared SetData** applies the choice to all users of the mapping at next launch.
-[Interpreting the prediction](animation-sets.md).
-
-### Test a clip modified externally
-
-```bash
-python3 HavokLiveEditor/research/actors.py --project HorseProject \
-  --reload-hkx Attack2 --export build/havok-live/prova.hkx
-python3 HavokLiveEditor/research/actors.py --project HorseProject \
-  --reload-hkx Attack2 --watch build/havok-live/prova.hkx
-```
-
-Use a new path outside `Data`. Edit the exported copy with an HKX SE editor,
-keeping skeleton, track order and bindings. Save it to the same path. Press
-**Replay attack**. **Waiting** indicates the actor has not yet used the revision;
-**Preview** confirms the read. An invalid revision leaves the last accepted one
-active. Toggle **Preview actor**; to move the test select B and press
-**Preview on this actor**. **Save shared HKX** writes only the HKX.
-**Roll back saved HKX** restores the file. [Compatibility and examples](idle-reload.md).
-
-## 4. Save and roll back
-
-**Save** in the interactive editors writes directly into `Data/meshes`:
-`speeddatasinglefile.txt`, `animationdatasinglefile.txt`,
-`animationsetdatasinglefile.txt` or the indicated HKX path. If the loose file is
-missing, the first save starts from the original archive and creates the file at
-the correct path. The BSA remains intact. The game profile must load loose files.
-The program sees physical files and the original archive; it does not reconstruct
-the virtual load order of a mod manager.
-
-For AnimationData, SetData and HKX perform one save per session. To undo a
-write, exit the game and replace `JOURNAL` with the path printed in the terminal.
-Run **only** the relevant line:
-
-```bash
-python3 HavokLiveEditor/research/speed_write.py --rollback "JOURNAL"
-python3 HavokLiveEditor/research/animation_write.py --rollback "JOURNAL"
-python3 HavokLiveEditor/research/set_inspector.py --rollback "JOURNAL"
-```
-
-The second line also applies to HKX and events (`event.json`). Undo in reverse
-order. If it was the first extraction the loose copy is removed; otherwise the
-previous version is restored. If the file changed after the save, compare it with
-the backup before proceeding. Reopen and repeat the initial test to confirm the
-rollback.
-
-## 5. Repeatable tests
-
-Run `python3 HavokLiveEditor/research/actors.py` followed by **one** of the
-options below. These tests use temporary data: they verify the tool itself. To
-check your own change reopen the corresponding editor.
-
-| Option | What it verifies |
+| Column | Meaning |
 |---|---|
-| `--curve-smoke` | Editing, saving and reopening a curve. |
-| `--travel-smoke` | Lunge and mirrored movement on the two bears. |
-| `--event-smoke` | Annotation and trigger, cache and restart. |
-| `--set-edit-smoke` | AI prediction, undo, save and restart. |
-| `--reload-smoke pose` | Pose replacement and cold load. |
-| `--graph-smoke bear` | Conditions and switching between different behaviors. |
-| `--graph-smoke private` | A uses `Attack1` once, then falls back to `Attack2` for an invalid destination. B uses `Attack2` both times. |
-| `--graph-smoke lifetime` | Unloading and recreating A's graph while B continues. |
-| `--graph-smoke transition` | New `HLE_Attack2` event loaded at startup from a test HKX. |
-| `--graph-smoke replace` | The rebuilt manager reuses the original template while B is active. |
-| `--graph-smoke stage` | Load and discard an edited copy before activation. A and B each complete two `Attack2` runs on their original graphs. |
-| `--graph-smoke swap --screenshot` | Replace A's graph at idle, then restore the original. Only in the middle trial does `IdleChairSitting` start `Attack2` on A. B keeps the same graph. |
-| `--graph-smoke sync` | Repeat the swap with `blendFast`. Check the variable reads, actor channels, cache, event IDs and receipt times before, during and after the change. |
-| `--graph-smoke course` | After the idle swap, start B 90 draws after A. Compare channel values, selector lag, SpeedData, the next forward blend and actual travel before restoring A. |
+| MOVT | Value in the loaded movement type |
+| Actor | Limit resolved for this actor before your edit |
+| Scale % | Requested percentage, separately for walk and run |
+| Returned | Most recent value read by the movement controller |
 
-To check the swap, open the [example capture](../screenshots/2026-12-24-graph-swap.png).
-The project still reads `HorseProject`, but the path in **Graph** ends in
-`hle01behavior.hkx`. Look for `IdleChairSitting #132`, transition `0 > 21`
-and `Attack2` with binding 1. This horse test event does not edit IDLE
-records. Replay your capture with
-`python3 HavokLiveEditor/research/actors.py --graph-smoke swap --offline`.
-Expect six verified attacks and three distinct generations for A.
+**PgUp/PgDn** changes five percentage points. Hold **Shift** for 0.1. Zero stays zero, and an edit that would put walk above run is ignored. **Pending read** means the controller has yet to ask for the new value.
 
-Replay `--graph-smoke sync --offline` after the live run. The first
-request deliberately uses the wrong type: **INT32 rejected** is expected.
-The entry blend should last **0.10 → 0.20 → 0.10 s** on A and **0.10 s**
-on B throughout. `HitFrame` should still arrive at 0.566667 s on the clip
-clock. This tests the engine links at idle; it does not start a paired
-animation. `IdleChairSitting` is an input for this test only: as an
-outgoing event it has a chair handler.
+> A limit is a ceiling. A stationary horse can return a new limit while **World XY** stays at zero. MOVT has no file save. Switching actors, closing with **Backspace** or ending capture clears the movement preview.
 
-For the [creature symbol inventory](graph-debugger.md#engine-links),
-run `python3 HavokLiveEditor/research/graph_trace.py` and then
-`python3 HavokLiveEditor/research/graph_sync.py`. Check **caseCollisions**
-and **variableTypeVariants** in `build/havok-live/graph-symbols.json`
-before matching names between files.
+## 3 · Match a gait to ground speed
 
-To compare results note **project, clip, actors A/B, initial state, original
-value, change, measurement on A, measurement on B, measurement after rollback**.
-If a reading is missing, repeat from a compatible state: a command sent without
-an observable effect is not a successful test.
+Select a horse moving steadily and choose **F6 → SpeedData**. The aim is to make the hoof stay planted during the contact part of a stride.
+
+![Horse speed curve: goal 277.07, point 12 selected, graph value confirmed](../screenshots/creature-guide/speed.png)
+
+### Adjust one point
+
+1. Use **Follow** to see the current **State** and **Heading**. Heading `0` is forward. For the illustrated trot, select state `60`, heading `0` and point `12`. Other gaits can use different curves.
+2. The horizontal axis is **Y**, the requested speed in units per second. The vertical axis is **X**, the blend value returned to the graph. Use **←/→** to choose a point and **PgUp/PgDn** to change X by 0.5. Hold **Shift** for 0.1.
+3. Press **F8** to compare, or drag the point vertically for immediate preview. **Undo** and **Redo** step through draft changes. **Home** resets the draft. **Insert** switches between the graph and MOVT.
+4. Check **Goal**, **Sample** and **Effective** together. In the example the same goal, 277.07, gives 282.976 before and 278.686 after. **MATCH** means the graph stored the effective value. Watch the feet and compare **Clip rate** at similar **World XY**.
+
+If the actor is idle or using another segment, the edit may be pending. **No speed query** means this update cannot demonstrate a curve change.
+
+> **Save to SpeedData** writes one point. Matching graphs can use it on their next query. Save before moving to another point if you want to keep the change. Check it again after restarting.
+
+## 4 · Shorten an attack’s lunge
+
+Select a horse, choose **F6 → AnimationData** and select `Attack2` in the clip list. **Use live** follows the current clip, which may be an idle instead.
+
+![Attack2 with Travel scale at 0.75 and Preview actor enabled](../screenshots/creature-guide/motion.png)
+
+1. Check **Key** and **users**. Several clips, including mirrored attacks, can share a motion. The pale line shows the original forward motion; the colored line shows your draft.
+2. Select **Travel scale**, set **0.75** and tick **Preview actor**. Use **Replay attack** when offered, or wait for the creature to perform it. The game can decline a replay request.
+3. Check **Last agent read** for the selected attack and scale. Untick the preview and repeat from a similar position. **Undo** resets the value.
+
+![Bear AttackLeft1: predicted 74.73 units, observed 73.01, gap 1.72](../screenshots/creature-guide/travel.png)
+
+This bear’s **Last travel** compares the predicted path with actual travel. The ring marks the start. Turns, collisions and blends can create a gap. A 0.75 scale multiplies stored translations; actual distance need not fall by exactly 25%.
+
+**Save to AnimationData** changes the shared motion. On a stock bear, `AttackLeft1` and its mirrored partner both use key 4. Restart and try both directions.
+
+## 5 · Move HitFrame and edit motion keys
+
+Select a horse and choose **F6 → AnimationData → Attack2 → Event time**. Use **< / >** to find **HitFrame**. Times are seconds from the start of the clip.
+
+![HitFrame at 0.56667 seconds with a draft time of 0.90000 and a resolved HKX source](../screenshots/creature-guide/event.png)
+
+In this example the cached time is **0.56667 s**. The slider stages **0.90 s**. Replay the original and note **Last received**. Choose the save scope, wait for confirmation, restart and repeat the attack. The receipt is measured on a game update and can differ slightly from the authored time.
+
+| Save action | Use it when… |
+|---|---|
+| **Save synchronized** | Both the HKX source and the cached time should move together. This is the default. |
+| **Save HKX only** | Only the animation annotation or behavior trigger should change. The cache may then disagree. |
+| **Save cache time only** | Only the cached entry should change. The playing clip still sends its original event. |
+
+A source may be an annotation in the animation or a trigger in a behavior. Enter an absolute time even for a trigger stored relative to the end. Stay between neighboring events. If the owner is missing, shared or ambiguous, the editor blocks the source edit.
+
+### Other fields
+
+**Cached playback** changes the cached rate. **Motion duration** redistributes movement key times. **Translation X/Y/Z** edits one position key; **Rotation yaw delta** turns one rotation key in degrees. Use **< / >** to select a key. These are file edits; only **Travel scale** has a live motion preview here.
+
+## 6 · Change how the AI predicts a hit
+
+Open **Attack sets** near a creature engaged in melee. This editor changes **MovingAttack**, the choice between using movement at the hit and estimating travel from attacker speed.
+
+![Horse attack set showing its race owner, HitFrame and AI confirmed for a change from 0 to 1](../screenshots/creature-guide/sets.png)
+
+1. Keep **Follow race owner** checked. Check the hands, owner, set and event. For a horse, try `attackStart_Attack2`. The first mapped clip is the one the AI checks.
+2. Wait for a **last melee observation** with a positive HitFrame. An animation being loaded or replayed does not establish that the AI evaluated it.
+3. Choose **Preview attacker speed** or **Preview hit translation**. Watch **Pending AI check**. Give the same actor another chance to evaluate the attack with the same hands.
+4. **AI confirmed** means the AI read the new prediction. Compare with **Undo preview**. Wait for the next evaluation after undo as well.
+
+**Save shared SetData** becomes available after confirmation. It changes that mapping for all its users on restart. It does not change the damage, hit time or animation. If the attack has no matching owner or combat ends before another check, leave the file alone and try again in a suitable encounter.
+
+## 7 · Replace an HKX while Skyrim runs
+
+Select a horse and choose **F6 → Live HKX → Attack2**. This swaps a clip for one actor while the game is running. Use an animation HKX, not a skeleton, behavior graph or entire project.
+
+![A live animation sample on the selected creature](../screenshots/creature-guide/live.png)
+
+At **0.667 s**, the edited horse’s center of mass is 7 units higher: **110.554** versus **103.554** on the control. Compare the same bone at the same time.
+
+### Export the original
+
+1. Click **Start editing**. Confirm the target ID at the top of the panel. To move the preview to a different horse, select its row and choose **Preview on this actor** or press **F8**.
+2. Click **Replay attack** or press **F7** where offered. This asks the highlighted horse to attack; selecting a second horse lets you replay the original without moving the preview. For other clips, let the creature play the movement. A compressed original must play so Skyrim can sample it. Repeat if the frame counter stops before the end.
+3. Wait for export to finish. In Windows Explorer open `%LOCALAPPDATA%\HavokLiveEditor\Work`. Match the exact filename under **Watcher**. Every session has its own file.
+
+### Replace the working copy
+
+Keep the original export as a template. Save an edited **Skyrim SE interleaved (uncompressed) HKX** over the watched file, or copy a compatible replacement to that exact path. Keep the name and extension. Leave the game running. Do not copy it into `Data` for a preview.
+
+Return to Skyrim and play the clip again. **Revision** shows a validated file. **Waiting for matching clip sample** means the actor has not used it yet. Look for **Preview** on the target, then toggle **F8** and compare with **Original**. Another actor using that binding should remain on **Original**.
+
+## 8 · Check a replacement and save it
+
+The safest first edit is a small pose change with the original duration, track layout and events. Change timing only after that file plays correctly.
+
+### Compatibility checklist
+
+- Keep one animation and one binding. Preserve the skeleton name, blend type, track counts, bone order, float slots and mappings. Keep rotations normalized and all values finite.
+- Keep annotation tracks, text, count and order. Moving an annotation requires a unique supported source. If present, keep compatible extracted motion and align its duration to the animation.
+- Use at least two frames and stay within **32 MiB decoded**. Compatible uncropped clips without forced duration may run from **¼ to 4 times** the original duration. Use the original length if the clock or trigger check fails.
+- Skyrim can export a loaded spline clip. Replacements must be **interleaved**. A file saved in another format with an `.hkx` extension is still incompatible.
+
+### What the status means
+
+| Panel message | Next step |
+|---|---|
+| Play the clip to export | Confirm the project, target and clip. Let the actor perform it in view. |
+| Rejected | The last valid revision stays active. Correct the file and save it again. |
+| Waiting for matching clip sample | Play the selected clip with preview enabled. Check the target ID. |
+| Incompatible live clock or trigger | Restore the original duration and annotation times. Try the pose change alone. |
+| No shared save control | A file used across projects is preview-only. |
+
+### Make it persistent
+
+After confirming the target sampled the current revision, click **Save shared HKX**. The editor writes the animation only. It leaves AnimationData travel, cached events and attack sets separate. Check each affected clip on a fresh game launch.
+
+**Roll back saved HKX** restores the previous disk state during this session. The actor can still show the local preview. Turn off **Preview actor** to compare, then restart.
+
+## 9 · Restore files and troubleshoot
+
+**Save** writes loose files under the game’s `Data\meshes` directory. The original archive is never repacked. A mod manager may route the writes to an enabled mod or its output folder.
+
+| Editor | File under `Data\meshes` |
+|---|---|
+| SpeedData | `speeddatasinglefile.txt` |
+| AnimationData | `animationdatasinglefile.txt` |
+| Attack sets | `animationsetdatasinglefile.txt` |
+| Live HKX or event source | The matching `.hkx` under `actors` |
+
+Use a writable test profile. The editor reads **Skyrim - Animations.bsa** plus visible loose overrides. If another archive supplies a replacement, first make its winning files available as loose files. Check MO2’s **Overwrite** or your manager’s deployment destination before changing profiles.
+
+### Undo a shared save
+
+1. Keep the same profile and load order. Press **F10**, select an actor and open **Creature tools** with **F6**.
+2. Under **Last shared save**, choose **Restore last save… → Restore files**. This restores the latest shared edit across all creatures, regardless of the selected actor. Wait for confirmation and restart Skyrim.
+3. HLE restores a previous loose file or removes the override it created. It checks the current files against the saved versions. If another tool changed them, compare the affected files before proceeding.
+
+Backups live in `%LOCALAPPDATA%\HavokLiveEditor\History`. Keep them when removing the DLL. Removing the plugin does not undo shared edits. AnimationData, attack sets and Live HKX allow one shared save per capture; SpeedData can save successive points.
+
+### If the overlay does not respond
+
+- **No panel:** check the file version, installation path and `getskseversion` in Skyrim’s console. Check `Documents\My Games\Skyrim Special Edition\SKSE\skse64.log`. Close the console before using the editor.
+- **No actor:** move closer, wait for movement and press **F10** to see all actors. A similar-looking creature can use a different graph.
+- **A save looks unchanged:** restart, check the winning loose file and repeat the same gait or attack. A cache generator or another mod may have replaced your edit.

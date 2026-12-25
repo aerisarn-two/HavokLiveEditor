@@ -2,13 +2,16 @@
 
 [Manuale operativo in italiano](docs/manuale.md) · [English user manual](docs/manual.md)
 
-**Distribution · 2026-12-25.** The [standard SKSE installation](README.md) opens a
-bounded Actors/MOVT capture with F10. The [Release run](research/README.md#standalone-skse-inspector)
-confirmed a controller read and undo without the laboratory files. Next: test
-load-game invalidation during a preview and capture exhaustion on a native Windows profile.
+**Distribution · 2026-12-25.** [0.2.0](README.md) links the asset code into the SKSE
+DLL with NativeAOT. Start with F10, select an actor, then F6 to open its tools.
+Switching tools retires the previous capture after callbacks and file work finish.
+The [archive check](research/README.md#in-process-editor) covers each writer and
+reverse restore. A disposable game verified live spline export, switching from
+Live HKX to AnimationData and reopening after End. Next: verify two-actor
+isolation and disk reload, then test load-game invalidation on native Windows.
 
 **Primary goal: fine-tune creature projects in a running Skyrim session.**
-Select a creature project and a representative actor, see which movement source
+Select an actor to identify its project, see which movement source
 the engine actually uses, edit it, compare with the baseline on the same gait,
 revert, then save the changed entries back to SpeedData and replay. The project is the persistent authoring target;
 actors are temporary test subjects. Human and player trials are regression controls.

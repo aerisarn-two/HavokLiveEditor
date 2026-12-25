@@ -24,7 +24,7 @@ also ends at 6,500 collected updates across all actors.
 
 ## Project resolution
 
-For [mod projects](manual.md#open-a-creature-project-from-a-mod), use
+For mod projects in the research setup, use
 `graph_trace.py --project-hkx` with a Data-relative HKX path. Replay reads
 `Skyrim - Animations.bsa`, then optional `--bsa` archives in the order
 given (last wins), then physical loose HKX under `--data`. The JSON names
