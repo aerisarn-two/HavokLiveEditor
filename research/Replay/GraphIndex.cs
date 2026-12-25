@@ -4,6 +4,35 @@ using HKX2;
 
 static class GraphIndex
 {
+    // Stock archive probe. A synchronized child slot is not a bone map.
+    public static void Paired(string path, byte[] bytes, byte[] driver, byte[] partner)
+    {
+        static HavokFile Load(byte[] raw) => HavokFile.Of((hkRootLevelContainer)Util.ReadHKX(raw));
+        static object Compare(byte[] rig, IEnumerable<string> tracks)
+        {
+            var bones = Load(rig).All<hkaAnimationContainer>().Single().m_skeletons.First().m_bones
+                .Select(b => b.m_name).ToArray();
+            var cmp = StringComparer.OrdinalIgnoreCase;
+            return new { bones = bones.Length, tracks = tracks.Count(),
+                unmatched = tracks.Except(bones,cmp), unused = bones.Except(tracks,cmp) };
+        }
+        var file = Load(bytes);
+        var animation = file.All<hkaAnimation>().Single();
+        var binding = file.All<hkaAnimationBinding>().Single();
+        var pair = PairedAnimation.From(path,file);
+        if (!pair.IsCombined || !ReferenceEquals(binding.m_animation,animation) ||
+            animation.m_numberOfTransformTracks != pair.Tracks.Count ||
+            binding.m_transformTrackToBoneIndices.Count != 0 ||
+            pair.Tracks.Distinct(StringComparer.OrdinalIgnoreCase).Count() != pair.Tracks.Count)
+            throw new InvalidDataException("Expected a combined clip with unique identity-mapped tracks");
+        Console.WriteLine(JsonSerializer.Serialize(new {
+            path, hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)),
+            skeleton = pair.BoundSkeletonName, tracks = pair.Tracks.Count,
+            roots = new[] { pair.RootTrack, pair.DriverRootTrack, pair.PartnerRootTrack },
+            driver = Compare(driver,pair.DriverBones), partner = Compare(partner,pair.PartnerBones)
+        }));
+    }
+
     public static void Export(string root, Dictionary<string, Func<byte[]>> files)
     {
         var graphs = new List<object>();
@@ -183,6 +212,16 @@ static class GraphIndex
                 edges = m.m_states.SelectMany(s => Edges(s.m_transitions, s.m_stateId)).Concat(Edges(m.m_wildcardTransitions, null))
             },
             hkbBehaviorReferenceGenerator r => new { reference = r.m_behaviorName },
+            BSSynchronizedClipGenerator s => new
+            {
+                child = Key(s.m_pClipGenerator),
+                prefix = s.m_SyncAnimPrefix,
+                lead = s.m_bLeadCharacter,
+                ignoreMark = s.m_bSyncClipIgnoreMarkPlacement,
+                reorient = s.m_bReorientSupportChar,
+                rootMotion = s.m_bApplyMotionFromRoot,
+                authoredBinding = s.m_sAnimationBindingIndex
+            },
             hkbClipGenerator c => new
             {
                 asset = c.m_animationName,

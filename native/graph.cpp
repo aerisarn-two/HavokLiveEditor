@@ -4,6 +4,7 @@
 #include <RE/B/BShkbAnimationGraph.h>
 #include <RE/B/BSAnimationGraphManager.h>
 #include <RE/B/BSAnimationGraphChannel.h>
+#include <RE/B/BSSynchronizedClipGenerator.h>
 #include <RE/H/hkbBehaviorGraph.h>
 #include <RE/H/hkbBehaviorGraphData.h>
 #include <RE/H/hkbClipGenerator.h>
@@ -57,7 +58,7 @@ namespace {
     Test test;
     Generate generate;
     Curve curve;
-    uintptr_t graphTable, wrapperTable;
+    uintptr_t graphTable, wrapperTable, pairedTable, sceneTable;
     uintptr_t tables[7];
     Capture* capture;
     uint32_t* draws;
@@ -425,7 +426,7 @@ namespace {
 
 bool install(Capture& data,uint32_t& counter)
 {
-    if (data.smoke>angleGraph || data.clock || data.count || data.dropped || !load()) return false;
+    if (data.smoke>mountGraph || data.clock || data.count || data.dropped || !load()) return false;
     if (data.smoke>=lifetime && strcmp(animation::editor.project,"HorseProject")) return false;
     capture=&data;
     draws=&counter;
@@ -449,6 +450,9 @@ bool install(Capture& data,uint32_t& counter)
     const auto choiceSite=REL::ID(59386).address()+0x114;
     const auto buildSite=REL::ID(32893).address()+0x11c;
     if (data.smoke>=stageGraph) {
+        pairedTable=REL::ID(232610).address();
+        sceneTable=REL::ID(205145).address();
+        if (field<uintptr_t>(reinterpret_cast<void*>(pairedTable),4*8)!=REL::ID(63048).address()) return false;
         build=reinterpret_cast<Build>(REL::ID(63585).address());
         if (files.size()!=3 || files[1].root!="HorseRootBehavior" || files[2].root!="HLE01RootBehavior" ||
             files[1].events!=files[2].events || files[1].vars!=files[2].vars || files[1].types!=files[2].types ||
@@ -490,8 +494,26 @@ void observe(const Graph& graph,uint32_t form,uint32_t slot,uint32_t graphID,uin
 {
     if (!enabled || slot>=size(capture->frames)) return;
     auto w=reinterpret_cast<const RE::BShkbAnimationGraph*>(graph.userData);
-    if (!w || field<uintptr_t>(w)!=wrapperTable || !w->projectName.c_str() ||
-        strcmp(w->projectName.c_str(),animation::editor.project)) return;
+    if (!w || field<uintptr_t>(w)!=wrapperTable || !w->projectName.c_str()) return;
+#ifndef HLE_IN_PROCESS
+    if (capture->smoke==mountGraph && graph.activeNodes && graph.activeNodes->data() &&
+        graph.activeNodes->size()<=1024) {
+        for (auto& info:*graph.activeNodes) {
+            if (!info.nodeClone || field<uintptr_t>(info.nodeClone)!=pairedTable ||
+                !info.nodeTemplate || field<uintptr_t>(info.nodeTemplate)!=pairedTable) continue;
+            auto sync=static_cast<RE::BSSynchronizedClipGenerator*>(info.nodeClone);
+            auto clip=sync->clipGenerator;
+            if (!clip || field<uintptr_t>(clip)!=tables[2]) continue;
+            auto scene=sync->synchronizedScene;
+            const auto shared=scene && field<uintptr_t>(scene)==sceneTable ? token(scene) : 0u;
+            Signal s{0,form,drawID(),paired,owner(&graph),shared,int(graphID),
+                     int(sync->synchronizedAnimationBindingIndex),int(clip->animationBindingIndex),
+                     clip->localTime,sync->leadCharacter ? 1.f : 0.f};
+            post(s,info.nodeTemplate->name.data());
+        }
+    }
+#endif
+    if (strcmp(w->projectName.c_str(),animation::editor.project)) return;
     auto& f=capture->frames[slot];
     f.actor=form;
     f.graph=graphID;
@@ -545,6 +567,92 @@ void observe(const Graph& graph,uint32_t form,uint32_t slot,uint32_t graphID,uin
 }
 
 void target(uint32_t form) { subject=form; }
+
+namespace {
+    enum Block : unsigned { pairedNode=1, syncedFlag=2, mountedActor=4, blending=8, busy=16, invalid=32 };
+
+    // Called under the manager update lock. PairEnd can precede the
+    // synchronized generator's deactivation, and mounted idle has neither.
+    unsigned blockers(RE::Actor& actor,Wrapper& wrapper)
+    {
+        auto nodes=wrapper.behaviorGraph->activeNodes;
+        if (!nodes || !nodes->data() || nodes->size()<1 || nodes->size()>128) return invalid;
+        unsigned result=busy;
+        for (auto& info:*nodes) {
+            if (!info.nodeClone) return invalid;
+            const auto table=field<uintptr_t>(info.nodeClone);
+            if (table==tables[3]) result|=blending;
+            if (table==pairedTable) result|=pairedNode;
+            if (table==tables[1] && info.nodeTemplate && info.nodeTemplate->name.data() &&
+                !strcmp(info.nodeTemplate->name.data(),"RootBehavior") &&
+                static_cast<Machine*>(info.nodeClone)->currentStateID==0) result&=~busy;
+        }
+        bool synced;
+        if (!wrapper.GetGraphVariableBool(RE::BSFixedString("bIsSynced"),synced)) return invalid;
+        if (synced) result|=syncedFlag;
+        if (actor.IsBeingRidden() || actor.IsOnMount()) result|=mountedActor;
+        return result;
+    }
+}
+
+#ifndef HLE_IN_PROCESS
+void activateMount(RE::Actor& horse,RE::Actor& rider,int draw)
+{
+    if (!enabled || capture->smoke!=mountGraph || horse.GetFormID()!=subject || rider.GetFormID()!=0x14) return;
+    Manager manager;
+    if (!horse.GetAnimationGraphManagerImpl(manager) || !manager) return;
+    unsigned blocked;
+    {
+        RE::BSSpinLockGuard lock(manager->GetRuntimeData().updateLock);
+        if (manager->graphs.size()!=1 || manager->GetRuntimeData().activeGraph) return;
+        auto w=manager->graphs[0].get();
+        if (!w || w->holder!=&horse || owner(w->behaviorGraph)!=2 || !w->behaviorGraph->isActive) return;
+        blocked=blockers(horse,*w);
+    }
+    const bool mounted=horse.IsBeingRidden();
+    const bool riding=rider.IsOnMount();
+    Signal s{0,subject,drawID(),mount,2,0,draw,int(mounted),int(riding),0,float(blocked)};
+    if (!(blocked&(invalid|pairedNode|syncedFlag)) &&
+        ((draw==340 && !mounted && !riding) || (draw==620 && mounted && riding)))
+        s.phase=horse.ActivateRef(&rider,0,nullptr,1,false) ? 1.f : -1.f;
+    post(s,"Horse activation");
+}
+
+void worldMessage(int message,bool ok)
+{
+    Signal s{0,0,drawID(),world,0,0,message,int(enabled.load()),int(ok)};
+    post(s,"SKSE");
+}
+
+unsigned worldSample(RE::Actor& actor,int phase)
+{
+    Manager manager;
+    if (!actor.GetAnimationGraphManagerImpl(manager) || !manager) return 0;
+    RE::BSSpinLockGuard lock(manager->GetRuntimeData().updateLock);
+    if (manager->graphs.size()!=1) return 0;
+    auto w=manager->graphs[0].get();
+    if (!w || w->holder!=&actor || !w->rootNode || !w->projectName.c_str() ||
+        strcmp(w->projectName.c_str(),"HorseProject")) return 0;
+    const auto g=w->behaviorGraph;
+    const auto file=owner(g);
+    if (!file || !g->isActive || !g->activeNodes || !g->activeNodes->data()) return 0;
+    Signal s{0,actor.GetFormID(),drawID(),world,file,0,phase,-1,-1};
+    for (auto& info:*g->activeNodes) {
+        if (!info.nodeTemplate || !info.nodeClone || !info.nodeTemplate->name.data()) continue;
+        const auto name=info.nodeTemplate->name.data();
+        const auto table=field<uintptr_t>(info.nodeClone);
+        if (table==tables[1] && !strcmp(name,"RootBehavior"))
+            s.before=static_cast<Machine*>(info.nodeClone)->currentStateID;
+        if (table==tables[2] && !strcmp(name,"Attack2")) {
+            auto clip=static_cast<RE::hkbClipGenerator*>(info.nodeClone);
+            s.after=clip->animationBindingIndex;
+            s.phase=clip->localTime;
+        }
+    }
+    post(s,"World sample");
+    return file;
+}
+#endif
 
 void audit(RE::Actor& actor)
 {
@@ -651,12 +759,15 @@ void audit(RE::Actor& actor)
     snapshot(cacheAfter);
 }
 
-void rebuild(RE::Actor& actor,uint32_t draw)
+void rebuild(RE::Actor& actor,uint32_t draw,bool afterLoad)
 {
     static uint32_t pending=discardAt;
     const auto now=drawID();
-    if (!enabled || !build || actor.GetFormID()!=subject || actor.IsDisabled() || staging ||
-        draw!=pending || now<=draw || now>draw+idleWindow+1 || !actor.GetActorRuntimeData().currentProcess) return;
+    if (!build || actor.GetFormID()!=subject || actor.IsDisabled() || staging ||
+        draw!=pending || !actor.GetActorRuntimeData().currentProcess) return;
+    if (afterLoad) {
+        if (enabled || capture->smoke!=worldGraph || draw!=restoreAt) return;
+    } else if (!enabled || now<=draw || now>draw+idleWindow+1) return;
     auto holder=static_cast<RE::IAnimationGraphManagerHolder*>(&actor);
     if (field<uintptr_t>(holder)!=REL::ID(207892).address()) return;
     Manager before,after;
@@ -665,22 +776,13 @@ void rebuild(RE::Actor& actor,uint32_t draw)
     RE::BSSpinLockGuard lock(before->GetRuntimeData().updateLock);
     if (before->graphs.size()!=1 || before->GetRuntimeData().activeGraph) return;
     auto old=before->graphs[0].get();
-    const auto restoreDraw=isCourse(capture->smoke) ? courseRestore : restoreAt;
+    const auto restoreDraw=longTrial(capture->smoke) ? courseRestore : restoreAt;
     const bool restore=draw==restoreDraw;
     if (!old || old->holder!=&actor || !old->rootNode || !old->projectName.c_str() ||
         owner(old->behaviorGraph)!=(restore?2:1) ||
         !old->behaviorGraph->isActive || strcmp(old->projectName.c_str(),"HorseProject")) return;
-    auto nodes=old->behaviorGraph->activeNodes;
-    if (!nodes || !nodes->data() || nodes->size()<1 || nodes->size()>128) return;
-    bool idle=false;
-    for (auto& info:*nodes) {
-        if (!info.nodeClone || field<uintptr_t>(info.nodeClone)==tables[3]) return;
-        if (field<uintptr_t>(info.nodeClone)==tables[1] && info.nodeTemplate && info.nodeTemplate->name.data() &&
-            !strcmp(info.nodeTemplate->name.data(),"RootBehavior"))
-            idle=static_cast<Machine*>(info.nodeClone)->currentStateID==0;
-    }
-    if (!idle) return;
-    if (isCourse(capture->smoke)) {
+    if (blockers(actor,*old)) return;
+    if (longTrial(capture->smoke) || afterLoad) {
         float speed;
         if (!old->GetGraphVariableFloat(RE::BSFixedString("Speed"),speed) || speed!=0) return;
     }
@@ -718,7 +820,7 @@ void rebuild(RE::Actor& actor,uint32_t draw)
         if (stage.reject && !built && next==old && (!transfersBlend(capture->smoke) || stage.mismatch)) pending=installAt;
         if (!stage.reject && attached && !restore) pending=restoreDraw;
     }
-    Signal s{0,subject,drawID(),revision,owner(next->behaviorGraph),token(next),int(draw),
+    Signal s{0,subject,drawID(),afterLoad?world:revision,owner(next->behaviorGraph),afterLoad?0u:token(next),int(draw),
              int(stage.validated),int(attached)};
     post(s,stage.reject?"Discard staged graph":restore?"Restore stock graph":"Install private graph");
 }
@@ -778,7 +880,7 @@ void disable() { enabled=false; resume(); }
 bool followSwap() { return enabled && capture->smoke>=swapGraph; }
 bool finished()
 {
-    if (isCourse(capture->smoke)) return drawID()>=1090;
+    if (longTrial(capture->smoke)) return drawID()>=1090;
     return capture->smoke && drawID()>=(followSwap() ? 750u :
         capture->smoke==lifetime || capture->smoke==privateEdge || capture->smoke==stageGraph ? 460u : 220u);
 }

@@ -181,6 +181,8 @@ Open **Attack sets** near a creature engaged in melee. This editor changes **Mov
 
 Select a horse and choose **F6 → Live HKX → Attack2**. This swaps a clip for one actor while the game is running. Use an animation HKX, not a skeleton, behavior graph or entire project.
 
+**Mounting and dismounting are paired animations.** Each uses its own shared HKX with a combined rider and horse skeleton. The single-actor workflow below does not support these files.
+
 ![A live animation sample on the selected creature](../screenshots/creature-guide/live.png)
 
 At **0.667 s**, the edited horse’s center of mass is 7 units higher: **110.554** versus **103.554** on the control. Compare the same bone at the same time.
@@ -198,6 +200,8 @@ Keep the original export as a template. Save an edited **Skyrim SE interleaved (
 Return to Skyrim and play the clip again. **Revision** shows a validated file. **Waiting for matching clip sample** means the actor has not used it yet. Look for **Preview** on the target, then toggle **F8** and compare with **Original**. Another actor using that binding should remain on **Original**.
 
 You can switch between first and third person to check the pose from another angle. The preview stays on the selected horse.
+
+After loading a save, reopen **F10 → F6** and select the actor and clip again. Use the new **Watcher** path. A binding number belongs to the current character file, so match the clip by name when comparing two setups.
 
 ## 8 · Check a replacement and save it
 

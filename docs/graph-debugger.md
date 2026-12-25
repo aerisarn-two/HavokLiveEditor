@@ -126,6 +126,12 @@ python3 HavokLiveEditor/research/actors.py --graph-smoke sync --screenshot
 python3 HavokLiveEditor/research/actors.py --graph-smoke blend --screenshot
 python3 HavokLiveEditor/research/actors.py --graph-smoke course --screenshot
 python3 HavokLiveEditor/research/actors.py --graph-smoke angle --screenshot
+python3 HavokLiveEditor/research/actors.py --graph-smoke slots --screenshot
+python3 HavokLiveEditor/research/actors.py --graph-smoke slots-stock --screenshot
+python3 HavokLiveEditor/research/actors.py --graph-smoke rebind --screenshot
+python3 HavokLiveEditor/research/actors.py --graph-smoke camera --screenshot
+python3 HavokLiveEditor/research/actors.py --graph-smoke world --screenshot
+python3 HavokLiveEditor/research/actors.py --graph-smoke mount --screenshot
 python3 HavokLiveEditor/research/actors.py --graph-smoke bear --offline
 python3 -m unittest discover -s HavokLiveEditor/research -p 'test_graph_trace.py'
 ```
@@ -140,6 +146,33 @@ second horse's uninterrupted playback.
 
 The structural tests run in temporary Data:
 
+- `slots` cold-loads a loose `Characters/Horse.hkx` with the first two
+  animation names exchanged. `slots-stock` repeats from the archive.
+  Keep the matching JSON and JSONL for each. Both horses should run the
+  original Attack2 on binding 0, then binding 1 in the stock process.
+  The nested state remains 1 in both runs. Check all 80 steps against
+  the animation control, including HitFrame at step 34.
+- `rebind` changes only the private character's order in `swap`. Expect
+  Attack2 bindings 1 → 0 → 1 on A and 1 throughout on B. `camera` switches
+  third → first → third person during A's private attack. Check the actual
+  camera state at B's input, then again after restoration.
+- `world` creates a uniquely named temporary save directory, saves with
+  the private character active and loads that same save. Check the SKSE
+  message order and the end of the original trace. The private root can
+  survive the load. Compare Attack2 bindings before and after the explicit
+  idle rebuild (0/1 → 1/1). Only the disposable lab driver does this.
+- `mount` activates the private horse twice with the player. Match the
+  same scene across the horse and both player graphs. In `paired` signals,
+  `key` is the graph generation, `clone` identifies the scene, `before`
+  is the synchronized binding, `after` the child clip's character slot,
+  `phase` its local seconds and `weight` the lead flag. In `mount` signals
+  `weight` records the replacement blockers: 1 synchronized node, 2 sync
+  flag, 4 mounted interaction, 8 blend, 16 no idle root, 32 invalid read.
+  `PairEnd` alone does not permit a swap. Check the synchronized tail,
+  the mounted idle and the unrelated horse before accepting restoration.
+  `Paired_Mount.hkx` and `Paired_Dismount.hkx` each target a combined
+  `PairedRoot` skeleton. A child slot selects a file, not one actor's
+  bone range. See the [archive check](../research/README.md#combined-mount-rig-ae-17104).
 - `lifetime` refreshes the first horse, then disables and re-enables it.
   Both horses replay Attack2 before and after the cycle. Deactivation
   ends the old trace. Select the new row to inspect the new generation.
@@ -222,6 +255,30 @@ from ordinary `startStateId` bindings and from event flag 2 (sync point).
 Flag 1 means silent. `actorResponse` and `playerOverride` describe outgoing
 response routes, not evidence that a handler ran. `triggers` lists authored
 behavior triggers; animation annotations appear separately in live frames.
+
+### Which names can I change?
+
+Skyrim looks up some graph variables by **name**. The word number in the
+HKX is local. For example, `bIsSynced` is BOOL #36 on Horse and #39 on
+Bear. `FixedStrings +0x578` is the location of the engine's string, not
+the graph word. The two horse `IsActive` modifiers write the graph value;
+Skyrim reads it. Preserve the name, type and meaning on any replacement
+that participates in that interaction.
+
+On AE 1.7.104 `iSyncIdleLocomotion`, `iSyncTurnState`, `iSyncForwardState`,
+`iSyncStrafeState`, `iSyncSprintState`, `bIsSynced` and `bSpeedSynced`
+are fixed strings with engine call sites. A given project need not declare
+all of them. `iSyncTurnDirection` in Horse is **not** `iSyncTurnState`.
+The prefix alone says nothing about engine ownership. `Speed`, `Direction`
+and `TurnDelta` are also looked up for actor channels.
+
+`blendFast` is an example of a graph parameter bound to transition durations.
+No exact PE literal was found for it. To rename an internal parameter,
+check all referenced graphs, expressions, bindings, scripts and plugins.
+Preserve the local index or remap every indexed reference. To use a custom
+name behind an engine input, keep the engine-facing variable and derive
+the local value from it. For an output, publish the result to the original
+name. Avoid two writers for the same value.
 
 In horse `sync` and `blend` captures, filter `debug.signals` by actor and draw.
 `variableLink` resolves each name to the current clone's word, `actorRead`

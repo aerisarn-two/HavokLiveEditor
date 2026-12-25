@@ -64,6 +64,12 @@ id	rva	kind	name
 226275	0x19de0e8	vtable	hkbBlenderGeneratorChild
 226277	0x19de110	vtable	hkbBlenderGenerator
 226785	0x19e3418	vtable	hkbClipGenerator
+232610	0x1a02df8	vtable	BSSynchronizedClipGenerator
+205145	0x18ea810	vtable	BGSSynchronizedAnimationInstance
+63048	0xbb0910	code	ActivateSynchronizedClip
+63049	0xbb0b90	code	DeactivateSynchronizedClip
+63050	0xbb0c80	code	UpdateSynchronizedClip
+19796	0x2f11b0	code	ActivateReference
 58329	0xacbc60	code	BehaviorGraphUpdate
 59311	0xaef170	code	UpdateActiveNodes
 59522	0xb01990	code	BlenderUpdate
@@ -303,6 +309,14 @@ id	rva	kind	name
 38335	0x6c0a20	code	PollActorLookAt
 38332	0x6c0930	code	PollActorTimeDelta
 37987	0x6b1290	code	PostChangeActorGraph
+37356	0x67c380	code	ActorSyncReadSite
+37988	0x6b13d0	code	WrapperSyncReadSite
+39002	0x6e1ca0	code	MovementSyncReadSite
+5295	0x90240	code	InitSyncName
+32749	0x54b580	code	SyncAndFootIKReadSite
+32797	0x54f110	code	PairEndDispatchSite
+402604	0x32047c0	data	SyncBoolName
+402617	0x3204838	data	PairEndName
 20113	0x2fd790	code	FailedCreateGraph
 32900	0x554060	code	AttachHolderManager
 63356	0xbc0480	code	ActivateGraphManager

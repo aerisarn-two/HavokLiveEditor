@@ -272,12 +272,42 @@ targets at request time gave real diagonal travel on both horses
 All 14 periodic audits missed the brief nonzero interval. 623 blend checks,
 90 tests and 13 offline modes passed.
 
-Next: reproduce braking on stock and private graphs on the same path,
+**[Character slot order](research/README.md#character-slot-order-in-game-ae-17104-2026-12-25).**
+Cold `slots` and `slots-stock`, DLL `70f7296c…`: exchanging the first
+two animation names in the loose horse character moved Attack2 to 0
+on both horses. Removing the loose character restored 1 on both.
+All 320 attack steps matched the live control; HitFrame stayed at +34.
+
+Live `rebind` kept B at 1 and A at 1/0/1. `camera` DLL `de10cefb…`
+retained that sequence across third → first → third in A's middle attack.
+The first `world` run (`c3dedb78…`) found A still private after loading
+a save made while attached, despite SKSE correctly closing the capture.
+[Explicit recovery](research/README.md#loading-a-save-with-a-private-graph-ae-17104-2026-12-25)
+passed with `284ff13d…`. The same-process load still played Attack2 on
+0/1. Reacquiring A at rest and rebuilding stock restored 1/1; B kept its
+manager. [Synchronized mount/dismount](research/README.md#synchronized-mount-and-dismount-ae-17104-2026-12-25)
+passed on `c3a88635…`. The two rider graphs shared the scene with A.
+The guard blocked paired playback and mounted idle. Both actions kept
+the horse synchronized for 11 updates after `PairEnd`. B kept G18.
+[Engine-facing names](research/README.md#engine-facing-graph-names-ae-17104-2026-12-25):
+the `mount` repeat stopped inside Skyrim's BOOL read of `bIsSynced` on
+the private horse. Name fixed, local index variable across projects.
+433 AE IDs, 72 RTTI tables, 95 dispatch slots.
+[Stock name cross-check](research/README.md#creature-name-cross-check-ae-17104-2026-12-25):
+46 creature projects and three controls, 93 handler classes matched;
+107 research tests passed. Keep configurable response keys separate
+from native call sites and names supplied by records.
+[Paired asset check](research/README.md#combined-mount-rig-ae-17104):
+mount and dismount each target 159 combined tracks from two actor roles.
+Keep this separate from single-rig edits.
+
+Next: cold-load an additional nested state and event modifier, then
+validate a larger private graph and its rollback. Reproduce braking on
+stock and private graphs on the same path,
 auditing the channel on the first non-forward sample of each run.
-Check a non-stock character's binding order in a live loose profile before
-generalizing structural edits. Track the intermittent pose fault.
-Save/load and view switches during structural replacement, synchronized
-clips and general structural authoring remain open. Keep disable/enable
+Track the intermittent pose fault.
+Cross-save recovery, interruption of paired clips and general structural authoring
+remain open. Keep disable/enable
 confined to lifetime tests.
 
 Deferred calibration: resolve mixed-clip transitions, heading switching near zero and
@@ -450,9 +480,9 @@ positive and negative actor/target cases. Reuse [SKAssets record reading](https:
   never dereference borrowed graph pointers in the overlay. Queue commands for
   verified engine-safe execution points. Reset actor handles and generations on
   unload/rebuild. Keep SKSE/WineDbg native stops separate from editor trace triggers.
-- **External .NET 9 service:** HKSK + HKX2Library for graph and cache I/O, HKFBX
-  and se-cmd for conversion, SKAssets for discovery. Use versioned local IPC
-  (test on Wine/Linux); exchange identities and revisions, never raw pointers.
+- **In-process C# components:** link .NET 9 NativeAOT into the same SKSE DLL.
+  Reuse HKSK and HKX2Library for graph and cache I/O. Pass versioned identities
+  and revisions across the native interface. Replay and Python are local research tools.
   Keep file I/O, validation, fitting and graph serialization off game threads.
 - **Edit path:** validate bounds, finite values, key order, references and scope.
   Stage immutable overrides, publish a complete revision at a verified boundary,

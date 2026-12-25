@@ -115,7 +115,7 @@ def check_events(data,results):
             if name in ("attackStop","HorseLocomotion","HorseIdle"):
                 continue
             clip = clips.get(seq[0])
-            require(clip and clip["actor"]==result["actor"] and clip["binding"]==1 and not clip["truncated"]
+            require(clip and clip["actor"]==result["actor"] and clip["binding"]==result["binding"] and not clip["truncated"]
                     and abs(clip["local"]-offset/60)<1e-5,"Wrong receipt clock: "+name)
             sources = [s for s in clip["sources"] if s["kind"]=="clone" and s["name"]==name]
             events = d["files"][frames[seq[0]]["owner"]-1]["events"]
@@ -256,6 +256,33 @@ def fixed_strings(pe,va):
     return {s["name"].casefold():s for s in slots.values()}
 
 
+def check_sync_names(pe,va):
+    symbols = fixed_strings(pe,va)
+    synced = symbols["bissynced"]
+    require(synced["name"]=="bIsSynced" and synced["offset"]=="0x578" and
+            [(int(s["rva"],16),s["access"]) for s in synced["sites"]]==[
+                (va[37356]+0x20d,"getBool"), (va[37988]+0xcc,"readBool"), (va[39002]+0x108,"getBool")],
+            "Engine synchronization lookup changed")
+    for symbol,offset,site in (("bspeedsynced","0x580",0xec),("bdisableinterp","0x588",0x10c)):
+        require(symbols[symbol]["offset"]==offset and
+                dict(rva=hex(va[37988]+site),access="readBool") in symbols[symbol]["sites"],
+                "Wrapper fallback lookup changed: "+symbol)
+    # Some consumers use a separate interned string rather than 11437.
+    for name,init,storage,site,call in (
+        ("bIsSynced",va[5295]+0xd,va[402604],va[32749]+0x139,b"\xff\x90\x90\0\0\0"),
+        ("PairEnd",va[32797]+0x436,va[402617],va[32797]+0x228,b"\xff\x50\x08"),
+    ):
+        start = pe.va2off(pe.image_base+init)
+        literal = init+7+struct.unpack_from("<i",pe.d,start+3)[0]
+        require(pe.d[start:start+3]==b"\x48\x8d\x15" and pe.cstr(pe.image_base+literal)==name and
+                pe.d[start+7:start+19]==b"\x48\x8d\x0d"+struct.pack("<i",storage-init-14)+
+                b"\xe8"+struct.pack("<i",va[69161]-init-19),"Changed string initialization: "+name)
+        start = pe.va2off(pe.image_base+site)
+        require(pe.d[start:start+7+len(call)]==b"\x48\x8d\x15"+struct.pack("<i",storage-site-7)+call,
+                "Changed name consumer: "+name)
+    return symbols
+
+
 def responses(kind):
     path = "meshes/responses/"+kind+"response.txt"
     raw = helper("--actor-hkx",path)
@@ -288,7 +315,7 @@ def conflicts(files):
 def inventory():
     va = check_ledger()
     pe = PE(EXE)
-    slots = fixed_strings(pe,va)
+    slots = check_sync_names(pe,va)
     actor,player = responses("actor"),responses("playercharacter")
     require(player["handlers"]["backupresponse"]=="ActorResponse","Unexpected player response chain")
     for name,(_,rva) in CHANNELS.items():

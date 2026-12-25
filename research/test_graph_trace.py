@@ -334,6 +334,140 @@ class IsolatedStageTest(unittest.TestCase):
             report(self.data,"stage")
 
 
+class CharacterRebindTest(unittest.TestCase):
+    def setUp(self):
+        path = OUT/"graph-rebind.json"
+        if not path.exists():
+            self.skipTest("Run actors.py --graph-smoke rebind first")
+        self.data = json.loads(path.read_bytes())
+        self.debug = self.data["debug"]
+
+    def test_inactive_slot_also_changed(self):
+        slots = self.debug["privateManifest"]["slots"]
+        slots[2]["path"],slots[3]["path"] = slots[3]["path"],slots[2]["path"]
+        with self.assertRaisesRegex(RuntimeError,"Unexpected character slot order"):
+            report(self.data,"rebind")
+
+    def test_missing_attack1_link(self):
+        node = next(n for n in self.debug["files"][1]["nodes"] if n["name"]=="Attack1")
+        node["details"]["binding"]["slots"] = []
+        with self.assertRaisesRegex(RuntimeError,"Wrong character link"):
+            report(self.data,"rebind")
+
+    def test_stale_animation_control_between_events(self):
+        private = {f["seq"] for f in self.debug["frames"] if f["owner"]==2}
+        sample = next(f for f in self.data["animation"]["frames"] if f["seq"] in private and .45<f["local"]<.5)
+        sample["binding"] = 1
+        with self.assertRaisesRegex(RuntimeError,"Wrong live Attack2 control"):
+            report(self.data,"rebind")
+
+    def test_control_inherits_private_slot(self):
+        sources_by_id = sources(self.debug)
+        n = next(n for f in self.debug["frames"] if f["actor"]==self.debug["actors"][1] and f["draw"]>380
+                 for n in f["nodes"] if n["source"] and sources_by_id[n["source"]][1]["name"]=="Attack2")
+        n["value"] = 0
+        with self.assertRaisesRegex(RuntimeError,"Clip binding mismatch"):
+            report(self.data,"rebind")
+
+    def test_wrong_private_character(self):
+        private = self.debug["privateManifest"]
+        private["hashes"][private["character"]] = self.debug["manifest"]["hashes"][self.debug["manifest"]["character"]]
+        with self.assertRaisesRegex(RuntimeError,"Wrong character fixture"):
+            report(self.data,"rebind")
+
+    def test_unchanged_or_leaked_slot(self):
+        index = sources(self.debug)
+        for owner,draw in ((2,340),(1,570)):
+            node = next(n for f in self.debug["frames"] if f["actor"]==self.debug["actors"][0]
+                        and f["draw"]>draw and f["owner"]==owner for n in f["nodes"]
+                        if n["source"] and index[n["source"]][1]["name"]=="Attack2")
+            node["value"] ^= 1
+            with self.assertRaisesRegex(RuntimeError,"Clip binding mismatch"):
+                report(self.data,"rebind")
+            node["value"] ^= 1
+
+
+class GraphBoundaryTest(unittest.TestCase):
+    def capture(self,mode):
+        path = OUT/f"graph-{mode}.json"
+        if not path.exists():
+            self.skipTest(f"Run actors.py --graph-smoke {mode} first")
+        return json.loads(path.read_bytes())
+
+    def test_camera_call_without_change(self):
+        data = self.capture("camera")
+        for row in data["debug"]["lifetime"]:
+            if row["id"]==38048:
+                row["view"] = 9
+        with self.assertRaisesRegex(RuntimeError,"Missing private Attack2 camera switch"):
+            report(data,"camera")
+
+    def test_failed_load(self):
+        data = self.capture("world")
+        next(s for s in data["debug"]["signals"] if s["name"]=="SKSE" and s["key"]==3)["after"] = 0
+        with self.assertRaisesRegex(RuntimeError,"failed load"):
+            report(data,"world")
+
+    def test_failed_restore(self):
+        data = self.capture("world")
+        next(s for s in data["debug"]["signals"] if s["name"]=="Restore stock graph")["after"] = 0
+        with self.assertRaisesRegex(RuntimeError,"Missing explicit stock recovery"):
+            report(data,"world")
+
+    def test_stale_cache_after_load(self):
+        data = self.capture("world")
+        attacks = [r for r in data["debug"]["lifetime"] if r["id"]==38048]
+        attacks[-2]["cache"] = attacks[-4]["cache"]
+        with self.assertRaisesRegex(RuntimeError,"Wrong post-load graph identities"):
+            report(data,"world")
+
+    def test_private_binding_after_recovery(self):
+        data = self.capture("world")
+        next(s for s in data["debug"]["signals"] if s["kind"]=="world" and s["key"]==290)["after"] = 0
+        with self.assertRaisesRegex(RuntimeError,"Wrong reloaded Attack2 binding"):
+            report(data,"world")
+
+    def test_idle_while_mounted_is_not_quiet(self):
+        data = self.capture("mount")
+        next(s for s in data["debug"]["signals"] if s["kind"]=="mount" and s["key"]==620)["weight"] = 0
+        with self.assertRaisesRegex(RuntimeError,"Unsafe replacement preflight"):
+            report(data,"mount")
+
+    def test_graph_flag_does_not_prove_engine_read(self):
+        data = self.capture("mount")
+        next(r for r in data["debug"]["lifetime"] if r["id"]=="syncActorResult")["ok"] = 0
+        with self.assertRaisesRegex(RuntimeError,"Missing engine bIsSynced read"):
+            report(data,"mount")
+
+    def test_rider_uses_different_scene(self):
+        data = self.capture("mount")
+        next(s for s in data["debug"]["signals"] if s["kind"]=="paired" and s["before"]==869)["clone"] = 0
+        with self.assertRaisesRegex(RuntimeError,"Mismatched synchronized scene"):
+            report(data,"mount")
+
+    def test_sync_slot_is_not_the_child_slot(self):
+        data = self.capture("mount")
+        s = next(s for s in data["debug"]["signals"] if s["kind"]=="paired" and s["before"]==1657)
+        s["after"] = s["before"]
+        with self.assertRaisesRegex(RuntimeError,"Wrong rider binding or phase"):
+            report(data,"mount")
+
+    def test_pair_end_precedes_horse_deactivation(self):
+        data = self.capture("mount")
+        rows = data["debug"]["lifetime"]
+        next(r for r in rows if r["id"]==63049 and r["slot"]==52)["draw"] = next(
+            r["draw"] for r in rows if r["id"]==63049 and r["slot"]==1656)
+        with self.assertRaisesRegex(RuntimeError,"Unmatched synchronized lifetime"):
+            report(data,"mount")
+
+    def test_wrong_support_role(self):
+        data = self.capture("mount")
+        node = next(n for n in data["debug"]["files"][1]["nodes"] if n["name"]=="pa_HorseExit")
+        node["details"]["lead"] = False
+        with self.assertRaisesRegex(RuntimeError,"Wrong paired role"):
+            report(data,"mount")
+
+
 class GraphSwapTest(unittest.TestCase):
     def setUp(self):
         path = OUT/"graph-swap.json"

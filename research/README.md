@@ -2568,6 +2568,241 @@ HKSK `d59b780d…`. Independent replay: 6,508/6,508 state matches, max error
 92 slots, 90 research tests and all 13 offline modes. Recheck with
 `python3 HavokLiveEditor/research/actors.py --graph-smoke angle --offline`.
 
+### Character slot order in game (AE 1.7.104, 2026-12-25)
+
+`--graph-smoke slots` / `slots-stock` use the same HLEJ mode 1 and two
+EncHorseGrey actors. Only the two digits at file offsets 2217 and 2241
+change in `meshes/actors/horse/characters/horse.hkx` (4,576 bytes).
+The shared character hash changes from `84ee4e18…` to `d40ea3d2…`;
+project, 53-bone skeleton, `HorseBehavior.hkx` (`4c8bb97e…`) and all
+animations remain in the archive. Check all 51 slot paths in order and
+all 65 generators against the character. Slots 0 and 1 exchange places.
+The SHA-256 of the compact JSON array of stock slot paths is `3e168535…`.
+
+Debug DLL `70f7296c…`, Replay `f3ea4aaf…`, HKSK `d59b780d…`, 419 IDs,
+70 RTTI tables, 92 slots. WineDbg stopped at `SkyrimSE.exe.unpacked`
+`+0x6b61a0` (38048) with `attackStart_Attack2` via `animation::replay`
+(`plugin.cpp:575`), then at `+0x8f8de0`. Use both JSON and JSONL for
+receipt attribution by sequence.
+
+| Cold capture (JSON SHA-256 prefix) | A / B | Binding | Steps checked | Actor receipts |
+|---|---|---|---|---|
+| `graph-slots` `7584c38c…` | FF000804 G17 / FF000805 G18 | 0 / 0 | 160 | 25 |
+| `graph-slots-stock` `9c07273a…` | FF000800 G17 / FF00080E G18 | 1 / 1 | 160 | 26 |
+
+Both runs shared one template between independent clones. #129 selected
+root state 21, nested state 1. All four live Attack2 controls retained
+the 1.333333 s duration and `SoundPlay.NPCHorseAttack` annotation. HitFrame
+arrived at step 34 (.566667 s), return at 80. The nested state is not
+the binding index. This checks an existing race with a changed character.
+
+**Live `rebind`**, same binaries, HLEJ mode 8 like `swap`. Change those
+two digits on the isolated `Characters/HLE01.hkx` only (`1e7e15bd…` →
+`9f8fd931…`). Before launch reopen all three private files through
+`--graph-project`; require the original skeleton and every other slot
+unchanged. `graph-rebind.json` SHA-256 `ecabd78eabc1e30be74857e8a1ae10e54217c878775fa8697e529747d355f21a`.
+WineDbg: `graphtrace::rebuild` (`graph.cpp:706`) → 32893 → `onBuild`
+(`graph.cpp:300`) → 63585 with `Actors\Horse\HLE01Project.hkx`.
+Discard at 227, install 271, restore 502. FF000805 G17 → G19 → G20
+received inputs 129/132/129 and used bindings **1/0/1**. FF00080A G18
+kept binding 1. Checked the live control against the active node for
+480 steps, 63 horse receipts, selector lag one draw throughout. No
+drops in 1,496 frames / 969 signals. The private source was released.
+
+**`camera`**, DLL `de10cefba4f48bfbead9f3ac12db5f22d3b0a88bcbee0c712173b490d4d15bed`,
+Replay `b5b44abd…`, `graph-camera.json` `0de21c1d…`. FF000803 G17 → G19
+→ G20; FF000835 G18. Discard/install/restore 202/291/501. During the
+private attack, `inspector::drawn` → `+0x8f8de0` at 351, `+0x8f8f40` at
+397. The camera's active state matched slots 9/9/9/0/9/9 at the six inputs.
+First replay queried a graph key on a camera row. Filter map releases
+before comparing graph tokens. Same capture then passed (480 Attack2
+steps, bindings 1/0/1 vs 1/1/1, 73 horse receipts, 1,494 frames,
+1,155 signals, zero drops).
+
+### Loading a save with a private graph (AE 1.7.104, 2026-12-25)
+
+**First run rejected** (`build/havok-live/world-01/`, `graph-world.json`
+`f3d04d22…`, DLL `c3dedb78…`). The disposable mapped-session build saved
+after installation, then loaded without restoring. WineDbg verified
+`worldTrial::run` → 35727 and 35728 (`+0x6227f0`, `+0x622f30`), singleton
+403340 and matching name `HLEGraph54f0ad08af204d57`. FF000806 G17 → G19,
+FF000814 G18. All four pre-load attacks passed. SKSE messages 2 → 3,
+success, capture stopped. **A still had the private root** at 60, 80,
+110 and 180 presents after load. The first fixture only sent the stock
+attack to stock roots, so only B received it. This disproves automatic
+restore on same-process load. It says nothing about a fresh process.
+The temporary save, co-save and INI were removed.
+
+**Explicit recovery passed**, `--graph-smoke world`, HLEJ mode 14.
+DLL `284ff13d6f2dbcbb27a4f21a13eedae07b4ce0b142f4efd0de945d88063d9802`,
+Replay `b159d7ca…`, `graph-world.json` SHA-256
+`e39019d9e34e0adbfbd30b510e4f765f45c1944741ee9d4d3a0fc568b4707779`.
+FF000808 G17 → G19 at draw 271 after discard 202; FF000812 G18.
+320 pre-load Attack2 steps and 53 horse receipts. WineDbg matched
+`HLEGraph355bb91d45724919` at 35727/35728 (316/481). 958 frames,
+898 signals, no drops. SKSE messages at orders 1838/1839 closed the
+old trace. Present continued; later phases count presents after load,
+not the frozen draw counter. Reacquire both disposable forms and inspect
+their single active graph under the current manager lock each time.
+
+At phases 80/110, Attack2 was in root state 21 on both actors at
+0.3167/0.8333 s. Bindings **0/1**. After idle, explicit restore at order
+1848 switched A's manager 49 → 53, graph 47 → 55 and cache 52 → 57
+(WineDbg tokens); B kept 18/21/23. Both now shared template 8. At
+260/290 the same inputs played on **1/1**, then both returned to idle.
+No new trace generation was issued. The experiment requires this exact
+same-save fixture; do not identify arbitrary actors across saves by
+dynamic form ID. The save driver is excluded from in-process releases.
+
+Same-day repeat with the mount guard (`c3a88635…`), `graph-world.json`
+`cea0e149…`, prior pass archived under `world-02/`. FF000806 G17 → G19
+and FF000810 G18, 956 frames, 797 signals, 52 horse receipts, zero
+drops. Same 0/1 → 1/1 across recovery; both live and offline passed.
+
+### Synchronized mount and dismount (AE 1.7.104, 2026-12-25)
+
+`--graph-smoke mount`, HLEJ mode 15, 425 IDs, 72 RTTI tables, 95
+dispatch slots. Vtable 232610 slots 4/5/7 → 63048/63050/63049;
+`+bb0964` checks the word at +128, +50 holds the child clip, +70
+the instance (RTTI 205145). Only compare scene identity during active
+overlap. Project indexing resolves the child independently on each rig.
+
+First run `mount-01/` (`594b3b59…`, JSON `f2e5c8ba…`) captured all
+three tracks before the verifier was installed. FF000802 G17 → G19
+→ G20, FF000807 G18. `PairEnd` preceded horse deactivation by 11
+updates. Added the same preflight used for replacement to the test.
+Second run loaded the older four-probe verifier; replaying the saved
+six-probe capture with the matching verifier passed.
+
+DLL `c3a8863552f7343d6bfc5b3774014e2f56f138ab66116895c5c9a9b028808966`,
+Replay `b159d7ca…`, `graph-mount.json` SHA-256
+`b989d348bbaf3dc478d7bacf8e13b31f506bbb6710e4fffb68568aa7c7b9fc2b`.
+FF000811 G17 → G19 → G20, FF000818 G18, discard/install/restore
+201/272/946. 2,176 frames, 1,790 signals, zero drops. WineDbg:
+`graphtrace::activateMount` (`graph.cpp:617`) → 19796 at `+2f11b0`
+on 341/621 with the player. Three activations at `+bb0910` per action,
+three corresponding releases at `+bb0b90`. Final stop `+8f8de0`.
+
+| Action | Horse sync / child | DefaultMale sync / child | FirstPerson sync / child | Horse / each rider samples |
+|---|---|---|---|---|
+| Mount | 52 / 29 | 1656 / 1294 | 869 / 739 | 102 / 91 |
+| Dismount | 53 / 28 | 1657 / 1277 | 870 / 725 | 152 / 129 |
+
+Both `0_master` files use the unprefixed support role with root motion;
+horse `2_` leads without it. Static synchronized indices were −1. All
+three active tracks shared one scene per action; overlapping clocks
+agreed within one 60 Hz update. A rider's graph may activate before its
+first observed clip sample. Use the actual graph clocks, not the last
+player receipt's sequence, which can remain stale while mounted.
+
+`MountBehavior` 27 → 37 (#60) at 342, 27 → 38 (#58) at 621.
+`PairEnd` (#35) restored state 27 at 433/762. Both player graphs
+deactivated their synchronized nodes then; the horse did so at 444/773.
+`bIsSynced` covered all 254 horse samples, never B. The shared preflight
+returned mask 23 during each scene. At 621 the interaction bit alone
+blocked a rebuild despite no active synchronized clip. At 902 it returned
+zero. This is a refusal check and quiet recovery, not mid-scene migration.
+Next: add an authored nested state with a reachable modifier, check its
+event on cold load before validating a larger private graph.
+
+### Engine-facing graph names (AE 1.7.104, 2026-12-25)
+
+`graph_sync.check_sync_names` verifies 15908 → `bIsSynced` (literal
+RVA 1804388), FixedStrings 400281 +578. At 37356+20D and 39002+108
+(`+67c58d`, `+6e1da8`), `11437` returns the string table and `lea rdx,
+[rax+578]` selects the name for holder slot +90 (38050 on Character).
+37988+CC (`+6b149c`) passes that name to wrapper bool reader 63613.
+If false, the wrapper path also checks `bSpeedSynced` (+580) then
+`bDisableInterp` (+588) while the previous value is false. These are
+static accesses; not all three paths necessarily run in a given scene.
+
+Across 75 reachable stock creature files, 53 of 484 distinct variable
+names match this fixed-string range; 59 match the range, actor setup or
+channels. This is a lower bound on possible dependencies. `bIsSynced`
+is BOOL in 40 files at 16 different local IDs. Horse #36 binds
+`MountSynced_IsActiveMod` and `DismountSynced_IsActiveMod` → `bIsActive0`.
+`bSpeedSynced` occurs in two files, neither the horse. No exact literal
+for `blendFast` or `iSyncTurnDirection`; do not infer a rename is safe
+from an absent literal. See [name guidance](../docs/graph-debugger.md#which-names-can-i-change).
+
+First probe (`graph-mount-03-receiver.log`): FF000810, `+6e1da8`,
+RCX actor+38, RAX 14219DF30, RDX 14219E4A8 → `bIsSynced`. Probe rejected
+the receiver because it inspected holder+90 rather than vtable+90.
+Retry inside the synchronized interval and check the returned BOOL.
+
+**Engine read confirmed.** Same DLL `c3a88635…`, Replay `b159d7ca…`,
+`graph-mount.json` `be272c17d760bd57acd2fc75902c1fdf524e1a7d277bf49dedad9df5fa52056a`.
+FF000815 G17 → G19 → G20; FF000819 G18; 201/272/947. WineDbg
+`+67bbc0` → `+67c58d` on draw 342, holder vtable 207892 slot 18,
+name `bIsSynced`; `+67c594` on the same stack returned AL=1 and
+output byte 1. The private horse graph also reported true. Both
+paired actions and recovery passed, 2,174 frames, 1,675 signals,
+no drops. Only the actor read was confirmed in that probe window.
+
+**Separate static consumer.** 5295+0D interns `bIsSynced` into 402604
+independently of 400281. 32749+139 loads that name for the bool call
+at `+54b6c0`. Similarly 32797+436 interns `PairEnd` into 402617
+and 32797+228 loads it for notification slot 1 at `+54f33f`.
+`check_sync_names` verifies both initializer and consumer sequences.
+The short 11437 scan is not exhaustive. 433 AE IDs, 72 RTTI tables,
+95 dispatch slots.
+
+### Creature name cross-check (AE 1.7.104, 2026-12-25)
+
+Using the same unpacked PE (`30af638e…`), 46 character-rooted creature
+projects (75 files) and the union of DefaultMale, DefaultFemale and
+FirstPerson (32 distinct files). Five variable names occur in **all 46**
+creature projects: `bAnimationDriven`, `iState`, `IsAttackReady`,
+`iSyncIdleLocomotion`, `Direction`. `bIsSynced` occurs in 31 projects.
+These are frequencies, not mandatory fields. `iState_` is a prefix
+(`+be236e`); its suffix comes from the movement type. Other names outside
+the 104-slot scan include `FootIKEnable` and `bLegCastResults` (holder
+reads `+54b6e0`, `+54b700`), `IsAttacking` (63613 at `+7ddb5a`),
+`bWantMountedWeaponAnims` and `iWantMountedWeaponAnims` (32885/32886 at
+`+73ce81`/`+73ceac`). `iIsInSneak` has both int writes and a bool getter;
+the control graphs add type variants. These are static sites.
+
+The 88 actor routes and 13 player routes (four overrides, nine additional
+tags) resolve to the 93 RTTI classes in the earlier HKSK census after
+accounting for two differences between factory key and class. Slot 1
+RVAs on this build: `StopHorseCamera` → `StopHorseCameraHandler` →
+`StopMountCameraHandler` +7ce260; `RemoveCharacterControllerFromWorld` →
+`RemoveCharacterControllerHandler` → `RagdollStartHandler` +7ce940.
+`preHitFrame` maps to `AnticipateAttackHandler` +7ccd50. This establishes
+the stock mapping and class locations, not live handler dispatch.
+`SoundPlay`, `SoundPlayAt`, `SoundStop`, `SoundRelease` and
+`SoundAnimationEnd` are compared separately at +1f5043…+1f5067.
+`PairEnd` and the conditional `PairedStop` notification use holder slot 1
+at +54f33f and +54f370. The latter also has a response route.
+Offline validation: 107 research tests passed. Next for the catalog:
+trace a real audio consumer with a nonempty payload and compare against
+the event receipt and the sound descriptor selected by the winning data.
+
+### Combined mount rig (AE 1.7.104)
+
+Offline, use Replay `--paired-layout` on the animation and two character
+rig paths from `--graph-project` in the stock archive. For example:
+
+```sh
+dotnet HavokLiveEditor/research/Replay/bin/Release/net9.0/Replay.dll "$DATA" --paired-layout \
+  'meshes/actors/sharedkillmoves/human&horse/paired_mount.hkx' \
+  'meshes/actors/character/character assets/skeleton.hkx' \
+  'meshes/actors/horse/character assets/skeleton.hkx'
+```
+
+Mount `74d1a29106b938a3719b51bd8bff20a9b60ad59e5eb3d51062c7bd488a7ab9c9`
+and dismount `5391841b2b78d08dcd39d549f40a8bacfce3503efdde7cf0d43c8c461de20b0e`
+both bind to `PairedRoot`, empty map, 159 unique transform names:
+`PairedRoot` 0, `2_` 2, `NPC` 55, 100 unprefixed and 56 partner
+tracks excluding the three roots. 99 match DefaultMale or DefaultFemale
+(both list mount/dismount slots 1294/1277); 83 match FirstPerson.
+`SaddleBone` is unprefixed. After removing `2_`, 51 match the horse;
+`Horse` and four platform tracks are extra. The two project rigs supply
+hierarchy and reference poses for matched bones; use file order and
+inspect fallback parents for extras. This is not a trace of engine parenting.
+The three live synchronized generators represent two actors and one shared
+animation per action. Keep combined clips outside single-rig replacement.
+
 ### Deferred calibration experiments
 
 Test a longer straight path, isolate the 0/0.05 heading boundary under

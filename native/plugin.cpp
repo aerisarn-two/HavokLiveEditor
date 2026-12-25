@@ -4,6 +4,11 @@
 #include <RE/B/BShkbAnimationGraph.h>
 #include <RE/H/hkbBehaviorGraph.h>
 #include <RE/H/hkbContext.h>
+#include <RE/P/PlayerCamera.h>
+#ifndef HLE_IN_PROCESS
+#include <RE/B/BGSSaveLoadManager.h>
+#include <fstream>
+#endif
 #include <RE/T/TESDataHandler.h>
 #include <REX/W32/KERNEL32.h>
 #include <atomic>
@@ -434,9 +439,78 @@ float query(void* db, const RE::hkbContext* context, int32_t state, float direct
     return sample.effective;
 }
 
+#ifndef HLE_IN_PROCESS
+// Only the mapped-session laboratory has a disposable save directory.
+namespace worldTrial {
+    atomic_uint loadedFrame;
+    string name;
+    bool prepare()
+    {
+        if (standalone || session->debug.smoke!=graphtrace::worldGraph) return true;
+        ifstream("hle-graph-save.txt") >> name;
+        return name.size()==24 && name.starts_with("HLEGraph") &&
+               name.find_first_not_of("0123456789abcdef",8)==string::npos;
+    }
+    bool enabled() {
+        return !standalone && session->debug.smoke==graphtrace::worldGraph &&
+               animation::editor.trial==graphtrace::trial && ready;
+    }
+    void run(unsigned phase)
+    {
+        if (!enabled() || atomic_ref(session->contact.done).load()) return;
+        const bool after=phase!=315 && phase!=480;
+        if (expired.load()!=after) return;
+        if (phase==380) {
+            auto camera=RE::PlayerCamera::GetSingleton();
+            if (camera && firstWord(camera)==address(214859)) {
+                atomic_ref(session->contact.done).store(1);
+                camera->ForceFirstPerson();
+            }
+            return;
+        }
+        bool valid=true;
+        for (unsigned i=0;i<2;++i) {
+            const auto form=session->roster[i].form;
+            auto ref=RE::TESForm::LookupByID(form);
+            if (form>>24!=0xff || !ref || firstWord(ref)!=actorTable || ref->GetFormID()!=form) return;
+            auto& actor=*static_cast<RE::Actor*>(ref);
+            if (phase>=180 && phase<220) {
+                if (!i) graphtrace::rebuild(actor,graphtrace::restoreAt,true);
+                return;
+            }
+            const auto file=graphtrace::worldSample(actor,phase);
+            valid &= file==(!after && !i ? 2u : 1u);
+            if ((phase==60 && file) || (phase==240 && file==1))
+                actor.NotifyAnimationGraph(RE::BSFixedString("attackStart_Attack2"));
+        }
+        if (!valid || after) return;
+        if (auto mgr=RE::BGSSaveLoadManager::GetSingleton()) {
+            if (phase==315) mgr->Save(name.c_str());
+            if (phase==480) mgr->Load(name.c_str());
+        }
+    }
+    void tick()
+    {
+        if (!loadedFrame.load()) return;
+        const auto phase=loadedFrame.fetch_add(1);
+        if (phase==60 || phase==80 || phase==110 || phase==170 || (phase>=180 && phase<220) ||
+            phase==240 || phase==260 || phase==290 || phase==360 || phase==380)
+            SKSE::GetTaskInterface()->AddTask([phase]{ run(phase); });
+        if (phase==380) loadedFrame.store(0);
+    }
+}
+#endif
+
 void onMessage(SKSE::MessagingInterface::Message* message)
 {
     using Messages = SKSE::MessagingInterface;
+#ifndef HLE_IN_PROCESS
+    if (worldTrial::enabled() && (message->type==Messages::kPreLoadGame || message->type==Messages::kPostLoadGame)) {
+        graphtrace::worldMessage(message->type,message->data!=nullptr);
+        if (message->type==Messages::kPostLoadGame && message->data && expired)
+            worldTrial::loadedFrame.store(1);
+    }
+#endif
     if (message->type == Messages::kPreLoadGame || message->type == Messages::kNewGame) {
         if (standalone) desktop::CaptureGate::invalidate(message->type == Messages::kPreLoadGame);
         else stopCapture();
@@ -492,6 +566,9 @@ void onMessage(SKSE::MessagingInterface::Message* message)
         revision.store({edit.newX, 0});
     }
     if ((animating() && !animation::install(session->animation, session->contact.draws)) ||
+#ifndef HLE_IN_PROCESS
+        (animation::editor.trial==graphtrace::trial && !worldTrial::prepare()) ||
+#endif
         (animation::editor.trial==reload::trial && !reload::install(session->reload,session->contact.draws)) ||
         (animation::editor.trial==graphtrace::trial && !graphtrace::install(session->debug,session->contact.draws)) ||
         (browser && !movement::install(session->limits, session->contact.draws, session->motion.completed,
@@ -782,6 +859,9 @@ bool captureActive(bool start, bool stop)
 
 bool snapshot(Snapshot& data)
 {
+#ifndef HLE_IN_PROCESS
+    if (expired && worldTrial::enabled()) worldTrial::tick();
+#endif
     if (session->contact.mode == 4 || session->contact.mode == 7) return !expired && survey(data);
     const auto slot = contact::lastPose();
     if (expired || slot >= size(session->samples)) return false;
@@ -879,10 +959,16 @@ void drawn()
         const bool courseTest=graphtrace::isCourse(session->debug.smoke);
         if (!courseTest && draw==12) SKSE::GetTaskInterface()->AddTask(stageIdlePair);
         if (session->debug.smoke>=graphtrace::stageGraph) {
+#ifndef HLE_IN_PROCESS
+            if (worldTrial::enabled()) {
+                if (draw==315 || draw==480) SKSE::GetTaskInterface()->AddTask([draw]{ worldTrial::run(draw); });
+                if (draw>=480) return;
+            }
+#endif
             const bool swap=session->debug.smoke>=graphtrace::swapGraph;
             // Idle head/tail blends can straddle the requested draw. Give
             // each request a bounded window to reach a quiet update.
-            const auto restore=courseTest ? graphtrace::courseRestore : graphtrace::restoreAt;
+            const auto restore=graphtrace::longTrial(session->debug.smoke) ? graphtrace::courseRestore : graphtrace::restoreAt;
             const auto start=draw>=restore ? restore :
                              draw>=graphtrace::installAt ? graphtrace::installAt : graphtrace::discardAt;
             if ((swap || start==graphtrace::discardAt) && draw>=start && draw<=start+graphtrace::idleWindow) {
@@ -898,7 +984,30 @@ void drawn()
                     SKSE::GetTaskInterface()->AddTask([draw] { graphCourse(draw); });
                 return;
             }
+#ifndef HLE_IN_PROCESS
+            if (session->debug.smoke==graphtrace::mountGraph) {
+                if (draw==340 || draw==380 || draw==560 || draw==620 || draw==680 || draw==900)
+                    SKSE::GetTaskInterface()->AddTask([draw] {
+                        if (expired || atomic_ref(session->contact.done).load()) return;
+                        const auto ref=course[0].get();
+                        const auto player=*reinterpret_cast<RE::Actor**>(address(403521));
+                        if (player && firstWord(player)==playerTable && ref && firstWord(ref.get())==actorTable &&
+                            ref->GetFormID()==session->roster[0].form && ref->GetFormID()>>24==0xff &&
+                            player->GetParentCell()==ref->GetParentCell())
+                            graphtrace::activateMount(*static_cast<RE::Actor*>(ref.get()),*player,draw);
+                    });
+                return;
+            }
+#endif
             const unsigned attack=swap ? 340 : 290;
+            if (session->debug.smoke==graphtrace::cameraGraph && (draw==350 || draw==396))
+                SKSE::GetTaskInterface()->AddTask([draw] {
+                    if (expired || atomic_ref(session->contact.done).load()) return;
+                    auto camera=RE::PlayerCamera::GetSingleton();
+                    if (!camera || firstWord(camera)!=address(214859)) return;
+                    if (draw==350) camera->ForceFirstPerson();
+                    else camera->ForceThirdPerson();
+                });
             if (draw==attack || draw==attack+30 || (swap && (draw==570 || draw==600)))
                 animation::replay(session->roster[draw==attack+30 || draw==600].form,
                     swap && draw==attack && session->debug.smoke!=graphtrace::blendGraph ?

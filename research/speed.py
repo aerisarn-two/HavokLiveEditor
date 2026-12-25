@@ -11,7 +11,7 @@ from verify import BUILD, check_ledger, observe, require
 
 
 @contextmanager
-def test_cell(loose=False, *, cell="WhiterunBanneredMare", gait=False, fixed_step=False):
+def test_cell(loose=False, *, cell="WhiterunBanneredMare", gait=False, fixed_step=False, save_name=None):
     require(cell in ("WhiterunBanneredMare", "QASmoke", "PurewaterRun01"), "Unsupported test cell")
     folder = Path.home() / "Documents/My Games/Skyrim Special Edition"
     ini = folder / "SkyrimCustom.ini"
@@ -34,6 +34,11 @@ bSaveOnPause=0
 """
     if fixed_step:
         settings = settings.replace("sIntroSequence=", "iFPSClamp=60\nsIntroSequence=")
+    if save_name:
+        require(re.fullmatch("HLEGraph[0-9a-f]{16}",save_name) and not list(folder.rglob(save_name+".*")),
+                "Expected a new disposable save")
+        saves = folder/save_name
+        settings = settings.replace("sIntroSequence=",f"sLocalSavePath={save_name}\\\nsIntroSequence=")
     if loose:
         settings += "[Archive]\nbInvalidateOlderFiles=1\nsResourceDataDirsFinal=\n"
     if gait:
@@ -41,11 +46,21 @@ bSaveOnPause=0
     settings = settings.replace("\n", "\r\n").encode()
     with ini.open("xb") as f:
         f.write(settings)
+    created = False
     try:
+        if save_name:
+            saves.mkdir()
+            created = True
         yield
     finally:
         if ini.exists() and ini.read_bytes() == settings:
             ini.unlink()
+        if created and saves.is_dir() and not saves.is_symlink():
+            for path in saves.glob(save_name+".*"):
+                if path.suffix.lower() in (".skse",".ess"):
+                    path.unlink()
+            if not any(saves.iterdir()):
+                saves.rmdir()
 
 
 def trace(va, command, pointer, count, timeout, moving):

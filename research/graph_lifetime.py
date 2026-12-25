@@ -33,7 +33,7 @@ def trace_choice(va,command,pointer):
 def trace(va, command, pointer, session, candidate=None, mode=None):
     probes, rows = {}, []
     tokens = {0:0}
-    isolated = mode in ("stage","swap","sync","blend")
+    isolated = mode in ("stage","swap","sync","blend","rebind","camera","world")
 
     def watch(key):
         bp = re.search(r"Breakpoint (\d+) at ",command(f"break *{va[key]:#x}"))
@@ -73,13 +73,30 @@ def trace(va, command, pointer, session, candidate=None, mode=None):
                             template=pointer(graph+0x80),data=data,events=word(symbols+0x18),
                             values=pointer(graph+0xd8),cache=pointer(middle+0x1b0))
 
-    watch(38048)
+    if mode=="mount":
+        va = va | {"syncActor":va[37356]+0x20d,"syncWrapper":va[37988]+0xcc,"syncMovement":va[39002]+0x108}
+        sync_reads = {}
+        for key in (19796,63048,63049):
+            watch(key)
+    else:
+        watch(38048)
     watch(50790)
+    if mode=="camera":
+        watch(50796)
+    if mode=="world":
+        watch(35727)
+        watch(35728)
+
+    def view():
+        camera = pointer(va[400802])
+        require(camera and pointer(camera)==va[214859],"Wrong player camera")
+        state = pointer(camera+0x28)
+        return next((i for i in (0,9) if state and state==pointer(camera+0xb8+8*i)),None)
     if mode in ("sync","blend"):
         va = va | {"inputID":va[63591]+0xde}
     attacks = 0
     for _ in range(300):
-        response = command("cont",100)
+        response = command("cont",240 if mode in ("world","mount") else 100)
         bp = re.search(r"Stopped on breakpoint (\d+) at ",response)
         if not bp or bp[1] not in probes:
             command("bt")
@@ -87,14 +104,75 @@ def trace(va, command, pointer, session, candidate=None, mode=None):
         key = probes[bp[1]]
         draw = TRIAL.unpack_from(session,CONTACT)[3]
         obj = reg("rcx")
-        if key==50790:
-            if session[CONTACT+4]:
+        if key in (50790,50796):
+            if key==50790 and session[CONTACT+4]:
                 require(obj==pointer(va[400802]),"Wrong camera")
                 command("bt")
                 return rows
+            if mode=="camera" and draw>=340:
+                require(obj==pointer(va[400802]) and "havokliveeditor" in command("bt").lower(),
+                        "Unexpected view switch")
+                rows.append(dict(id=key,draw=draw,view=view()))
             continue
         row = dict(id=key,draw=draw,obj=obj)
-        if key==38048:
+        if key==19796:
+            if obj==0 or word(obj+0x14)!=roster(session)[0]:
+                continue
+            require(pointer(obj)==va[207886] and reg("rdx")==pointer(va[403521]),"Wrong activation pair")
+            row.update(snapshot(obj))
+        elif key in ("syncActor","syncWrapper","syncMovement"):
+            if draw>355:
+                command(f"delete break {bp[1]}")
+                del probes[bp[1]]
+                continue
+            actor = pointer(obj+0x210) if key=="syncWrapper" else obj-0x38
+            if word(actor+0x14)!=roster(session)[0]:
+                continue
+            slot = reg("rdx")
+            name = command(f"x/s {pointer(slot):#x}").strip()
+            require(slot==reg("rax")+0x578==va[400281]+0x578 and name.casefold()=="bissynced",
+                    "Wrong synchronization symbol")
+            require(pointer(obj)==va[232870] if key=="syncWrapper" else
+                    pointer(obj)==va[207892] and pointer(pointer(obj)+0x90)==va[38050],
+                    "Wrong synchronization receiver")
+            row.update(actor=f"{word(actor+0x14):08X}",name=name)
+            sync_reads[key] = reg("rsp"),reg("r8"),obj
+            command(f"delete break {bp[1]}")
+            del probes[bp[1]]
+            va = va | {key+"Result":va[key]+(5 if key=="syncWrapper" else 7)}
+            watch(key+"Result")
+        elif isinstance(key,str) and key.endswith("Result"):
+            stack,output,receiver = sync_reads[key[:-6]]
+            if reg("rsp")!=stack:
+                continue
+            row.update(obj=receiver,ok=reg("rax")&255,value=word(output)&255)
+            command(f"delete break {bp[1]}")
+            del probes[bp[1]]
+        elif key in (63048,63049):
+            require(pointer(obj)==va[232610],"Wrong synchronized clip")
+            prefix = pointer(obj+0x58)&~1
+            row.update(prefix=command(f"x/s {prefix:#x}").strip() if prefix else "",
+                       lead=bool(word(obj+0x6c)&0xff),slot=word(obj+0x128)&0xffff)
+            if key==63048 and row["slot"]==52:
+                for site in ("syncActor","syncWrapper","syncMovement"):
+                    watch(site)
+            if key==63049 and row["slot"]==52:
+                for number,site in list(probes.items()):
+                    if site in ("syncActor","syncWrapper","syncMovement"):
+                        command(f"delete break {number}")
+                        del probes[number]
+        elif key in (35727,35728):
+            name = command(f'x/s {reg("r9" if key==35727 else "rdx"):#x}').strip()
+            require(obj==pointer(va[403340]) and name==(GAME/"hle-graph-save.txt").read_text(),
+                    "Wrong graph save or manager")
+            row["save"] = name
+            if key==35728:
+                # Do not assume which managers the load will retire.
+                for number,probe in list(probes.items()):
+                    if probe not in (38048,50790):
+                        command(f"delete break {number}")
+                        del probes[number]
+        elif key==38048:
             tag = pointer(reg("rdx"))
             name = command(f"x/s {tag:#x}").strip() if tag else ""
             # BSFixedString can retain a different spelling from the HKX.
@@ -103,6 +181,8 @@ def trace(va, command, pointer, session, candidate=None, mode=None):
             require("havokliveeditor" in command("bt").lower(),"Unexpected attack caller")
             row.update(snapshot(obj-0x38))
             row["input"] = name
+            if mode=="camera":
+                row["view"] = view()
             if mode in ("sync","blend"):
                 # Only break inside the wrapper for our synchronous replay.
                 # Idle AI also enters 63591 on animation workers.
@@ -199,6 +279,17 @@ def trace(va, command, pointer, session, candidate=None, mode=None):
     raise RuntimeError("Graph lifetime probe exhausted")
 
 
+def check_camera(debug,results):
+    rows = debug["lifetime"]
+    calls = [r for r in rows if r["id"] in (50790,50796)]
+    attacks = [r["view"] for r in rows if r["id"]==38048]
+    start = results[1]["baseline"]
+    require(attacks==[9,9,9,0,9,9] and [(r["id"],r["view"]) for r in calls]==[(50790,9),(50796,0)]
+            and all(1<=r["draw"]-planned<=2 and start<r["draw"]<start+80
+                    for r,planned in zip(calls,(350,396))),"Missing private Attack2 camera switch")
+    print("Third -> first -> third during private attack:",calls,"views on input:",attacks)
+
+
 def single(rows,key):
     hits = [r for r in rows if r["id"]==key]
     require(len(hits)==1,f"Missing or repeated {key}")
@@ -278,22 +369,238 @@ def check_swap(rows,old,new,control,restore):
     teardown = [(63411,old["manager"]),(63758,old["wrapper"]),(58331,old["graph"]),(58394,old["graph"])]
     require([(r["id"],r["obj"]) for r in rows if r["id"] in (63411,63758,58331,58394)
              and r.get("flags",1)&1]==teardown,"Missing outgoing manager teardown")
-    require([r["id"] for r in rows if r["obj"]==old["graph"] and r.get("bindingMap")==0]==[58350,58352],
+    require([r["id"] for r in rows if r.get("bindingMap")==0 and r["obj"]==old["graph"]]==[58350,58352],
             "Outgoing graph retained maps")
     return source
 
 
-def isolated_report(data,swap,*,stock_input=False):
-    from graph_trace import STOCK, REVISION, ISOLATED_HASHES, analyze
+def paired_contract(graph,slots=(29,28)):
+    rider = slots!=(29,28)
+    nodes = {n["offset"]:n for n in graph["nodes"]}
+    links = {}
+    for action,clip,slot in (("Enter","mount",slots[0]),("Exit","dismount",slots[1])):
+        name = ("Horse" if rider else "pa_Horse")+action
+        generators = [n for n in nodes.values() if n["type"]=="BSSynchronizedClipGenerator" and n["name"]==name]
+        require(len(generators)==1,"Missing synchronized generator: "+name)
+        details = generators[0]["details"]
+        child = nodes.get(details["child"])
+        require(child and child["type"]=="hkbClipGenerator" and details["authoredBinding"]==-1 and
+                details["prefix"]==(None if rider else "2_") and details["lead"]!=rider and
+                details["rootMotion"]==rider and details["reorient"] and not details["ignoreMark"],
+                "Wrong paired role: "+name)
+        binding = child["details"]["binding"]
+        require(binding==dict(path=f"meshes/actors/sharedkillmoves/human&horse/paired_{clip}.hkx",
+                              origin="Skyrim - Animations.bsa",slots=[slot]),"Wrong paired binding: "+name)
+        links[action] = dict(name=name,slot=slot,path=binding["path"])
+    return links
+
+
+RIDER_GRAPHS = {
+    "defaultmale":("26f797b40b2f40242191876458e6c62dd76534ca827e85cc2bea35d3b47208d5",1656,(1294,1277)),
+    "_1stperson/firstperson":("cee6ddb3a07fe00e139d16eed58f1e8048e27378a144ebdd276c6646c17ab9f2",869,(739,725)),
+}
+
+
+def rider_contracts():
+    from graph_trace import project_index
+    result = {}
+    for project,(expected,count,slots) in RIDER_GRAPHS.items():
+        manifest = project_index("meshes/actors/character/"+project+".hkx",{})
+        root = manifest["graphs"][0]
+        require(root["hash"]==expected and len(manifest["slots"])==count,"Wrong rider project")
+        result[project] = dict(hash=expected,slots=count,links=paired_contract(root,slots))
+    return result
+
+
+def check_mount(data):
+    from graph_trace import STOCK, REVISION, ISOLATED_HASHES, variables, sources
+    debug = data["debug"]
+    first,peer = debug["actors"]
+    require(debug["assets"]==ISOLATED_HASHES and [g["hash"] for g in debug["files"]]==[STOCK,REVISION],
+            "Wrong mount assets")
+    links = paired_contract(debug["files"][0])
+    require(links==paired_contract(debug["files"][1]),"Changed synchronized clips")
+    for project,(expected,count,slots) in RIDER_GRAPHS.items():
+        rider = debug["riders"][project]
+        require(rider["hash"]==expected and rider["slots"]==count and
+                all(rider["links"][action]==dict(name="Horse"+action,slot=slot,path=links[action]["path"])
+                    for action,slot in zip(("Enter","Exit"),slots)),"Wrong rider contract")
+    signals = sorted(debug["signals"],key=lambda s:s["order"])
+    revisions = [s for s in signals if s["kind"]=="revision"]
+    require([(r["key"],r["owner"],r["before"],r["after"]) for r in revisions]==
+            [(200,1,1,0),(270,2,1,1),(945,1,1,1)] and all(
+                r["actor"]==first and 1<=r["draw"]-r["key"]<=42 for r in revisions),
+            f"Missing validation or attachment: {revisions}")
+    ends = [s for s in signals if s["kind"]=="retirement" and s["actor"] in (first,peer)]
+    require(len(ends)==2 and all(e["actor"]==first and e["draw"]==r["draw"]
+            for e,r in zip(ends,revisions[1:])),"Wrong mount retirement boundary")
+    tokens = set()
+    synced = {}
+    for actor in (first,peer):
+        frames = sorted((f for f in debug["frames"] if f["actor"]==actor),key=lambda f:f["order"])
+        cuts = [0]+([e["order"] for e in ends] if actor==first else [])+[debug["clock"]+1]
+        for i,(start,end) in enumerate(zip(cuts,cuts[1:])):
+            run = [f for f in frames if start<f["order"]<end]
+            require(run and run[0]["step"]==1 and run[0]["graph"] not in tokens and
+                    all(f["owner"]==(2 if i==1 else 1) and not f["omitted"] and len(f["words"])==76
+                        and f["graph"]==run[0]["graph"] and f["step"]==j for j,f in enumerate(run,1)),
+                    "Interrupted mount graph")
+            tokens.add(run[0]["graph"])
+            for f in run:
+                if variables(debug,f)["bIsSynced"]:
+                    require(actor==first and i==1 and f["draw"] not in synced,"Unexpected synchronized graph")
+                    synced[f["draw"]] = f
+            if actor==first and i<2:
+                v = variables(debug,run[-1])
+                require(ends[i]["key"]==run[0]["graph"] and not v["bIsSynced"] and v["Speed"]==0,
+                        "Replaced during a synchronized scene or motion")
+    calls = [r for r in debug["lifetime"] if r["id"]==19796]
+    mounts = [s for s in signals if s["kind"]=="mount"]
+    require([s["key"] for s in mounts]==[340,380,560,620,680,900] and
+            all(s["actor"]==first and s["owner"]==2 and 1<=s["draw"]-s["key"]<=2 for s in mounts) and
+            [(s["before"],s["after"]) for s in mounts if s["key"] not in (380,680)]==
+            [(0,0),(1,1),(1,1),(0,0)] and [s["phase"] for s in mounts]==[1,0,0,1,0,0] and
+            [r["actor"] for r in calls]==[first,first] and calls[0]["graph"]==calls[1]["graph"] and
+            all(abs(r["draw"]-s["draw"])<=1 for r,s in zip(calls,mounts[::3])),
+            f"Missing mount or dismount: {mounts}")
+    for s in mounts:
+        # Active node + bIsSynced during playback, interaction at mounted idle.
+        mask = int(s["weight"])
+        expected = 3 if s["key"] in (380,680) else 4 if s["key"] in (560,620) else 0
+        require(0<=mask<32 and (mask&3==3 if expected==3 else mask&7==expected),
+                "Unsafe replacement preflight")
+    pairs = [s for s in signals if s["kind"]=="paired"]
+    read = single(debug["lifetime"],"syncActor")
+    result = single(debug["lifetime"],"syncActorResult")
+    require(read["actor"]==first and read["name"].casefold()=="bissynced" and
+            read["obj"]==result["obj"]!=0 and result["ok"]==result["value"]==1 and
+            read["draw"]<=result["draw"]<=read["draw"]+1 and read["draw"] in synced and
+            synced[read["draw"]]["graph"]==ends[1]["key"],"Missing engine bIsSynced read")
+    print(first,"engine read",read["name"],"at draw",read["draw"],"=",result["value"])
+    require({s["actor"] for s in pairs}=={first,"00000014"} and
+            all(s["name"] in (("pa_HorseEnter","pa_HorseExit") if s["actor"]==first else
+                              ("HorseEnter","HorseExit")) for s in pairs),"Missing synchronized actor pair")
+    index = sources(debug)
+    player_tracks = {}
+    probes = [r for r in debug["lifetime"] if r["id"] in (63048,63049)]
+    require(len(probes)==12,"Missing synchronized clip stops")
+    for i,action in enumerate(("Enter","Exit")):
+        horse = [s for s in pairs if s["name"]=="pa_Horse"+action and s["actor"]==first]
+        rider = [s for s in pairs if s["name"]=="Horse"+action and s["actor"]=="00000014"]
+        require(horse and rider and all(s["owner"]==2 and s["weight"]==1 and s["key"]==ends[1]["key"]
+                and s["after"]==links[action]["slot"] and s["before"]==52+i for s in horse) and
+                all(s["owner"]==0 and s["weight"]==0 for s in rider),"Missing paired roles: "+action)
+        require(horse[0]["clone"] and all(s["clone"]==horse[0]["clone"] for s in horse+rider),
+                "Mismatched synchronized scene")
+        timeline = {s["draw"]:s["phase"] for s in horse}
+        require(len(timeline)==len(horse) and horse[0]["phase"]==0 and horse[-1]["phase"]>1 and
+                all(b["draw"]==a["draw"]+1 and 0<=b["phase"]-a["phase"]<=.017
+                    for a,b in zip(horse,horse[1:])),"Interrupted synchronized clock")
+        for s in horse:
+            frame = synced.pop(s["draw"],None)
+            require(frame and any(n["source"] and index[n["source"]][1]["name"]==s["name"]
+                                  for n in frame["nodes"]),"Missing live paired generator")
+        state = 37+i
+        edges = [s for s in signals if s["actor"]==first and s["kind"]=="event" and
+                 (s["before"],s["after"]) in ((27,state),(state,27))]
+        require([(s["key"],s["name"]) for s in edges]==[(60-2*i,"pa_Horse"+action),(35,"PairEnd")] and
+                edges[0]["clone"]==edges[1]["clone"] and abs(edges[0]["draw"]-horse[0]["draw"])<=1 and
+                edges[1]["draw"]<horse[-1]["draw"],"Missing mount transition or paired tail")
+        tracks = {52+i:horse}
+        for project,(_,count,slots) in RIDER_GRAPHS.items():
+            track = [s for s in rider if s["before"]==count+i]
+            require(len(track)>60 and all(b["draw"]==a["draw"]+1 for a,b in zip(track,track[1:])) and
+                    all(s["after"]==slots[i] and s["key"]==player_tracks.setdefault(project,s["key"])
+                        and s["draw"] in timeline and abs(s["phase"]-timeline[s["draw"]])<=.017
+                        for s in track),"Wrong rider binding or phase")
+            tracks[count+i] = track
+        require([s["draw"] for s in tracks[1656+i]]==[s["draw"] for s in tracks[869+i]],
+                "Mismatched rider windows")
+        require(len(set(player_tracks.values()))==2 and not tokens.intersection(player_tracks.values()) and
+                sum(map(len,tracks.values()))==len(horse)+len(rider),"Unexpected rider track")
+        for slot,track in tracks.items():
+            stops = [r for r in probes if r["slot"]==slot]
+            lead = track is horse
+            require([r["id"] for r in stops]==[63048,63049] and stops[0]["obj"]==stops[1]["obj"] and
+                    all(r["lead"]==lead and r["prefix"]==("2_" if lead else "") for r in stops) and
+                    calls[i]["draw"]<=stops[0]["draw"]<=track[0]["draw"]<=track[-1]["draw"]<=stops[1]["draw"] and
+                    abs(stops[1]["draw"]-track[-1]["draw"])<=2,"Unmatched synchronized lifetime")
+        print(action,"synchronized slot / child / samples:",[(k,v[0]["after"],len(v)) for k,v in tracks.items()],
+              "horse updates after PairEnd:",horse[-1]["draw"]+1-edges[1]["draw"])
+    require(not synced,"Synchronization flag remained set")
+
+
+def check_world(data):
+    from graph_trace import check_slot_receipts
+    debug = data["debug"]
+    rows = debug["lifetime"]
+    save,load = (single(rows,k) for k in (35727,35728))
+    require(re.fullmatch("HLEGraph[0-9a-f]{16}",save["save"]) and
+            save["save"]==load["save"] and save["obj"]==load["obj"]!=0 and
+            316<=save["draw"]<=317 and 481<=load["draw"]<=482,"Wrong save/load boundary")
+    world = [s for s in debug["signals"] if s["kind"]=="world"]
+    messages = [s for s in world if s["name"]=="SKSE"]
+    require([(r["key"],r["before"]) for r in messages]==[(2,1),(3,0)] and messages[1]["after"]==1,
+            "Missing world invalidation or failed load")
+    pre,post = messages
+    require(pre["order"]<post["order"] and all(f["order"]<pre["order"] for f in debug["frames"]) and
+            all(s["kind"]=="world" or s["order"]<pre["order"] for s in debug["signals"]),
+            "Capture survived the world boundary")
+    first,peer = debug["actors"]
+    recovery = [s for s in world if s["key"]==500]
+    require(len(recovery)==1 and recovery[0]["name"]=="Restore stock graph" and
+            recovery[0]["actor"]==first and recovery[0]["owner"]==1 and
+            recovery[0]["before"]==recovery[0]["after"]==1 and recovery[0]["order"]>post["order"],
+            "Missing explicit stock recovery after load")
+    previous = 0
+    for phase in (315,480,60,80,110,170,240,260,290,360):
+        samples = [s for s in world if s["key"]==phase]
+        prior = phase in (315,480)
+        private = prior or phase<=170
+        require([s["actor"] for s in samples]==[first,peer] and all(s["name"]=="World sample" for s in samples) and
+                [s["owner"] for s in samples]==[2 if private else 1,1] and
+                previous<samples[0]["order"]<samples[1]["order"] and
+                all((s["order"]<recovery[0]["order"])==private for s in samples) and
+                all(s["order"]<pre["order"] if prior else s["order"]>post["order"] for s in samples),
+                f"Wrong graph at world phase {phase}")
+        previous = samples[1]["order"]
+        if phase in (80,110,260,290):
+            require([s["after"] for s in samples]==[0 if private else 1,1] and
+                    all(s["before"]==21 and abs(s["phase"]-((phase-60)%180)/60)<.06 for s in samples),
+                    "Wrong reloaded Attack2 binding")
+        else:
+            require(all(s["before"]==0 and s["after"]==-1 for s in samples),"Expected idle during world trial")
+    loaded = [r for r in rows[rows.index(load)+1:] if r["id"]==38048]
+    require([r["actor"] for r in loaded]==[first,peer]*2 and
+            all(r["input"].casefold()=="attackstart_attack2" and not r["disabled"] and
+                r["events"]==141 and r["staticNodes"]==177 for r in loaded) and
+            all(loaded[0][k]!=loaded[1][k]==loaded[2][k]==loaded[3][k]!=0
+                for k in ("project","template","data","eventMap","variableMap")) and
+            all(loaded[1][k]==loaded[3][k] and len({r[k] for r in loaded})==3 and all(r[k] for r in loaded)
+                for k in ("graph","manager","wrapper","values","cache")),
+            "Wrong post-load graph identities")
+    results = isolated_report(data,True,rebind=True,world=True)
+    check_slot_receipts(data,results)
+    print("Private save -> capture closed -> bindings 0/1 -> explicit restore -> 1/1 -> idle")
+    return results
+
+
+def isolated_report(data,swap,*,stock_input=False,rebind=False,world=False):
+    from graph_trace import STOCK, REVISION, ISOLATED_HASHES, REORDERED_HASHES, analyze, check_slots
     debug = data["debug"]
     first,peer = debug["actors"]
     rows = debug["lifetime"]
+    if world:
+        rows = rows[:rows.index(single(rows,35728))]
     require([g["hash"] for g in debug["files"]]==[STOCK,REVISION] and
-            debug["assets"]==ISOLATED_HASHES and
+            debug["assets"]==(REORDERED_HASHES if rebind else ISOLATED_HASHES) and
             all(debug["files"][0][k]==debug["files"][1][k] for k in ("events","variables")),
             "Wrong behavior fixture")
+    if rebind:
+        check_slots(debug["manifest"],debug["files"][0],reordered=False)
+        check_slots(debug["privateManifest"],debug["files"][1],reordered=True,private=True)
     attacks = [r for r in rows if r["id"]==38048]
-    require([r["actor"] for r in attacks]==[first,peer]*(3 if swap else 2),"Missing attack pair")
+    require([r["actor"] for r in attacks]==[first,peer]*(3 if swap and not world else 2),"Missing attack pair")
     old,control = attacks[:2]
     require(all(old[k]==control[k]!=0 for k in ("project","template","data","eventMap","variableMap")) and
             all(old[k]!=control[k] for k in ("ref","process","model","manager","wrapper","graph","values","cache")),
@@ -303,7 +610,9 @@ def isolated_report(data,swap,*,stock_input=False):
     revisions = [s for s in debug["signals"] if s["kind"]=="revision"]
     expected = [(200,1,1,0)]
     if swap:
-        expected += [(270,2,1,1),(500,1,1,1)]
+        expected.append((270,2,1,1))
+        if not world:
+            expected.append((500,1,1,1))
     require(all(r["actor"]==first and 1<=r["draw"]-r["key"]<=42 for r in revisions) and
             [(r["key"],r["owner"],r["before"],r["after"]) for r in revisions]==expected,
             f"Missing validation or attachment: {revisions}")
@@ -312,6 +621,7 @@ def isolated_report(data,swap,*,stock_input=False):
     check_staging([r for r in rows if 200<r["draw"]<=270],old)
     if swap:
         private = check_swap([r for r in rows if 270<r["draw"]<=500],old,attacks[2],control,False)
+    if swap and not world:
         restore = [r for r in rows if r["draw"]>500]
         check_swap(restore,attacks[2],attacks[4],control,True)
         require(any(r["id"]==58394 and r["obj"]==private and not r["flags"] for r in restore),
@@ -323,7 +633,7 @@ def isolated_report(data,swap,*,stock_input=False):
             baseline = control if r["actor"]==peer else old
             require(all(r[k]==baseline[k] for k in fields),"Unexpected change to control graph")
     ends = sorted((s for s in debug["signals"] if s["kind"]=="retirement"),key=lambda s:s["order"])
-    require(len(ends)==(2 if swap else 0) and all(s["actor"]==first and s["draw"]==e["draw"]
+    require(len(ends)==len(expected)-1 and all(s["actor"]==first and s["draw"]==e["draw"]
             for s,e in zip(ends,revisions[1:])),"Unexpected retirement boundary")
     results = []
     for actor in (first,peer):
@@ -342,23 +652,24 @@ def isolated_report(data,swap,*,stock_input=False):
             block = data | dict(tags=[e for e in data["tags"] if e["seq"] in seq])
             edited = swap and i==1 and actor==first
             if swap and actor==first:
-                require(part and part[0]["step"]==1 and (i==2 or ends[i]["key"]==part[0]["graph"]) and
+                require(part and part[0]["step"]==1 and (i==len(ends) or ends[i]["key"]==part[0]["graph"]) and
                         all(b["step"]==a["step"]+1 for a,b in zip(part,part[1:])),
                         "Unexpected graph generation")
             require(all(f["owner"]==(2 if edited else 1) and len(f["words"])==76 for f in part),
                     "Wrong live graph owner or variable layout")
-            mode = "blend" if stock_input else "swap"
+            mode = "rebind" if rebind else "blend" if stock_input else "swap"
             results.append(analyze(block,actor,part,signals,mode if edited else "stage"))
     require(all(r["baseline"]<=a["draw"]<=r["edges"][0]["draw"]
                 for r,a in zip(results,attacks[::2]+attacks[1::2])),
             "Dispatch does not match replay notification")
-    require(len({r["graph"] for r in results})==(4 if swap else 2) and
+    require(len({r["graph"] for r in results})==2+len(ends) and
             all((r["template"]!=results[0]["template"])==(swap and i==1) for i,r in enumerate(results)),
             "Unexpected graph or Attack2 template sharing")
     print("Validated and discarded isolated wrapper;",len(results),"attacks verified;",peer,"uninterrupted")
     if swap:
         entry = "attackStart_Attack2 #129" if stock_input else "IdleChairSitting #132"
-        print(first,"stock -> private",entry,"-> stock; generations",[r["graph"] for r in results[:3]])
+        print(first,"stock -> private",entry,"-> load" if world else "-> stock",
+              "generations",[r["graph"] for r in results if r["actor"]==first])
     return results
 
 

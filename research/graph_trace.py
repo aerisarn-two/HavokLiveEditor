@@ -14,13 +14,17 @@ from verify import EXE, require
 
 SIGNALS = ("event","condition","blend","control","tracepoint","retirement","revision",
            "variableLink","eventLink","channelLink","cacheLink","propertyLink","migration","auditHeader",
-           "actorRead","cacheAfter","vectorRead")
+           "actorRead","cacheAfter","vectorRead","world","paired","mount")
 HORSE = "meshes/actors/horse/behaviors/horsebehavior.hkx"
 STOCK = "4c8bb97e7cff2bce9a19ceb78fa72193fa7a2afeaf88e2747e3c08371648fb2c"
+CHARACTER = "meshes/actors/horse/characters/horse.hkx"
+STOCK_CHARACTER = "84ee4e18a008baffcd5bb03504d6ac9e93a8d4b4195a71c65e6077200e4bb34c"
+SLOTS = "d40ea3d290aedea4017ab0f9c415ec36e247dfd523d62404c8d0859ada1e1913"
 FIXTURE = "93821dbb6b2132c92c351cd127c8ab81fcc6986e95063a721c243e14d5e62246"
 LIFETIME = ("lifetime","replace")
 COURSES = ("course","angle")
-ISOLATED = ("stage","swap","sync","blend",*COURSES)
+REBIND = ("rebind","camera","world")
+ISOLATED = ("stage","swap","sync","blend","mount",*REBIND,*COURSES)
 REVISION = "b18dd66911cf65396bc9851e8f8ff877a9f2977921770295ea0ed6b3263e390d"
 PRIVATE = HORSE.replace("horsebehavior","hle01behavior")
 ISOLATED_HASHES = {
@@ -28,6 +32,48 @@ ISOLATED_HASHES = {
     "meshes/actors/horse/characters/hle01.hkx":"1e7e15bd83d0384eef118ba6e84499572ded10b130e8652310020536caa98da4",
     PRIVATE:REVISION,
 }
+PRIVATE_CHARACTER = "meshes/actors/horse/characters/hle01.hkx"
+REORDERED_HASHES = ISOLATED_HASHES | {
+    PRIVATE_CHARACTER:"9f8fd931971449fda2e303af3876907d102b08babdcb2ecd57b7d89cb823e4ea"
+}
+SLOT_TRIALS = ("slots","slots-stock")
+
+
+def check_slots(manifest,graph,*,reordered,private=False):
+    character = PRIVATE_CHARACTER if private else CHARACTER
+    expected = (REORDERED_HASHES if reordered else ISOLATED_HASHES) if private else {
+        CHARACTER:SLOTS if reordered else STOCK_CHARACTER, HORSE:STOCK,
+        "meshes/actors/horse/horseproject.hkx":"843e772d18387a9b109bedfffaae330ffc641418c13157ecd6b68f332c4344db"}
+    require(manifest["character"]==character and manifest["entry"]==graph["path"]==(PRIVATE if private else HORSE)
+            and graph["hash"]==expected[graph["path"]] and
+            all(manifest["hashes"].get(k)==v for k,v in expected.items()) and
+            manifest["hashes"][manifest["rig"]]=="3fa7b727882388f0ef6235968308e10fd04d5219fa118e104638dd359e26e708",
+            "Wrong character fixture")
+    slots = manifest["slots"]
+    require(len(slots)==51 and all(s["index"]==i and s["available"] and s["origin"]=="Skyrim - Animations.bsa"
+                                  for i,s in enumerate(slots)),"Incomplete character slots")
+    paths = [s["path"] for s in slots]
+    original = paths.copy()
+    if reordered:
+        original[0],original[1] = paths[1],paths[0]
+    require(digest(json.dumps(original,separators=(",",":")).encode())==
+            "3e1685354e3a48705632bb9c6ef8fa9057fa0a0ea15eed7b704adc845e68109b",
+            "Unexpected character slot order")
+    clips = [n for n in graph["nodes"] if n["type"]=="hkbClipGenerator"]
+    require(len(clips)==65,"Unexpected horse clip count")
+    for n in clips:
+        b = n["details"]["binding"]
+        require(b and b["path"] in paths and b["slots"]==[paths.index(b["path"])] and
+                b["origin"]=="Skyrim - Animations.bsa","Wrong character link: "+n["name"])
+
+
+def swap_slots(raw):
+    # This fixture changes only the two digits in the character's string
+    # table. The animation paths in the behavior must stay untouched.
+    a,b = (f"Animations\\Attack{i}.hkx\0".encode() for i in (1,2))
+    require(raw.count(a)==raw.count(b)==1 and raw.index(a)<raw.index(b),"Unexpected attack names")
+    p,q = raw.index(a),raw.index(b)
+    return raw[:p]+b+raw[p+len(a):q]+a+raw[q+len(b):]
 
 
 def isolated_assets():
@@ -36,7 +82,7 @@ def isolated_assets():
     for path,sha,old,new in (
         ("horseproject.hkx","843e772d18387a9b109bedfffaae330ffc641418c13157ecd6b68f332c4344db",
          b"Characters\\Horse.hkx",b"Characters\\HLE01.hkx"),
-        ("characters/horse.hkx","84ee4e18a008baffcd5bb03504d6ac9e93a8d4b4195a71c65e6077200e4bb34c",
+        ("characters/horse.hkx",STOCK_CHARACTER,
          b"Behaviors\\HorseBehavior.hkx",b"Behaviors\\HLE01Behavior.hkx")):
         raw = helper("--actor-hkx",root+path)
         require(digest(raw)==sha and raw.count(old+b"\0")==1 and len(old)==len(new),"Unexpected "+path)
@@ -105,12 +151,19 @@ class Graph:
         require(not base or base["projectPath"]==project,"Race and animation project paths disagree")
         self.manifest = project_index(project,events.loose)
         self.files = self.manifest.pop("graphs")
+        if smoke=="mount":
+            from graph_lifetime import rider_contracts
+            self.riders = rider_contracts()
+        if smoke in SLOT_TRIALS:
+            check_slots(self.manifest,self.files[0],reordered=smoke=="slots")
         self.loose = events.loose
         require(0 < len(self.files) <= 128,"Missing or oversized behavior index")
         for key,expected in self.manifest["hashes"].items():
             require(events.index["hashes"].get(key,expected)==expected,f"Changed project asset: {key}")
         self.smoke = smoke
         self.course = smoke in COURSES
+        self.rebind = smoke in REBIND
+        self.lifetime_probe = smoke in (*LIFETIME,*ISOLATED) and not self.course
         self.clock = (not base and self.project=="HorseProject" and not animation.loose and not events.loose and
                       self.files[0]["hash"]==STOCK)
         require(smoke not in ("step","private",*LIFETIME,*ISOLATED) or self.clock,"Trial requires stock HorseProject")
@@ -128,13 +181,18 @@ class Graph:
                 with dest.open("xb") as out:
                     out.write(Path(self.loose[key]).read_bytes())
             require(digest(dest.read_bytes())==expected,"Project changed during staging: "+key)
-        modes = {None:0,"horse":1,"bear":2,"step":3,"lifetime":4,"replace":4,"transition":5,"private":6,
-                 "stage":7,"swap":8,"sync":9,"course":10,"blend":11,"angle":12}
+        modes = {None:0,"horse":1,"slots":1,"slots-stock":1,"bear":2,"step":3,"lifetime":4,"replace":4,"transition":5,"private":6,
+                 "stage":7,"swap":8,"rebind":8,"sync":9,"course":10,"blend":11,"angle":12,"camera":13,"world":14,"mount":15}
         struct.pack_into("<I",session,GRAPH,modes[self.smoke])
         self.candidate = None
         if self.smoke in ISOLATED:
             assets = isolated_assets()
             self.assets = ISOLATED_HASHES
+            if self.rebind:
+                check_slots(self.manifest,self.files[0],reordered=False)
+                assets[PRIVATE_CHARACTER] = swap_slots(assets[PRIVATE_CHARACTER])
+                self.assets = REORDERED_HASHES
+                require({k:digest(v) for k,v in assets.items()}==self.assets,"Unexpected private character")
             for name,raw in assets.items():
                 path = GAME/"Data"/name
                 path.parent.mkdir(parents=True,exist_ok=True)
@@ -142,8 +200,13 @@ class Graph:
                     file.write(raw)
             staged = project_index("meshes/actors/horse/hle01project.hkx",
                                    {key:str(GAME/"Data"/key) for key in assets})
-            candidate, = staged["graphs"]
-            require(staged["entry"]==PRIVATE and staged["slots"]==self.manifest["slots"] and
+            candidate, = staged.pop("graphs")
+            slots = self.manifest["slots"]
+            if self.rebind:
+                check_slots(staged,candidate,reordered=True,private=True)
+                self.private_manifest = staged
+                slots = [slots[1] | dict(index=0),slots[0] | dict(index=1),*slots[2:]]
+            require(staged["entry"]==PRIVATE and staged["slots"]==slots and
                     staged["rig"]==self.manifest["rig"] and
                     staged["hashes"][staged["rig"]]==self.manifest["hashes"][staged["rig"]],
                     "Revision changed character bindings")
@@ -151,6 +214,9 @@ class Graph:
                     for k in ("events","variables","eventFlags","properties")),
                     "Revision changed symbol layout")
             self.files.append(candidate)
+            if self.smoke=="mount":
+                from graph_lifetime import paired_contract
+                require(paired_contract(self.files[0])==paired_contract(candidate),"Changed paired asset")
         if self.smoke=="replace":
             path = GAME/"Data"/HORSE
             path.parent.mkdir(parents=True,exist_ok=True)
@@ -326,8 +392,8 @@ def analyze(data,actor,frames,signals,smoke):
     enter,leave = changes
     resolved = []
     entry = "attackStart_Attack2"
-    if smoke in ("swap","blend"):
-        if smoke=="swap":
+    if smoke in ("swap","blend","rebind"):
+        if smoke!="blend":
             entry = "IdleChairSitting"
         added, = [e for e in machine["details"]["edges"] if e["id"]==132]
         stock, = [e for e in machine["details"]["edges"] if e["id"]==129]
@@ -397,7 +463,7 @@ def analyze(data,actor,frames,signals,smoke):
     # graph update. Keep its actual draw for the debugger join, but count
     # clip steps from the last idle frame on this generation.
     baseline = enter["draw"]
-    if smoke in ("stage","swap","blend"):
+    if smoke in ("stage","swap","blend","rebind",*SLOT_TRIALS):
         idle = max((f for f in frames if f["order"]<enter["order"]),key=lambda f:f["order"])
         baseline = idle["draw"]
         require(0<=enter["draw"]-baseline<=1 and all(
@@ -419,7 +485,8 @@ def analyze(data,actor,frames,signals,smoke):
                     edges[4]["condition"]==-1 and edges[4]["flags"]==0x2100 and
                     edges[0]==edges[4] | dict(id=41,nestedTo=0),"Incompatible private edges")
         child, = [s["generator"] for s in authored[child]["details"]["states"] if s["id"]==nested["value"]]
-        require(clip["value"]==int(not redirected) and variables(trace,active[10])["IsAttacking"] and
+        expected_slot = 0 if redirected or smoke in ("slots","rebind") else 1
+        require(clip["value"]==expected_slot and variables(trace,active[10])["IsAttacking"] and
                 not variables(trace,frames[-1])["IsAttacking"],"Attack activity mismatch")
         require(any(named(f,"Idle") for f in frames if f["order"]>leave["order"]),"Idle never resumed")
     else:
@@ -447,7 +514,7 @@ def analyze(data,actor,frames,signals,smoke):
         require(not controls,"Unexpected actor clock override")
         if smoke!="bear":
             require(leave["draw"]-baseline==(146 if redirected else 80),"Unexpected horse attack duration")
-    if smoke=="horse" and actor==trace["actors"][0]:
+    if smoke in ("horse",*SLOT_TRIALS) and actor==trace["actors"][0]:
         stops = [s for s in signals if s["kind"]=="tracepoint"]
         require(sorted((s["key"],s["name"]) for s in stops)==[(0,"HitFrame"),(1,"IsAttacking"),(2,"Attack2")],
                 "Missing event, variable or node breakpoint")
@@ -513,20 +580,33 @@ def private_report(data):
 def report(data,smoke):
     trace = data["debug"]
     check_capture(trace)
+    if smoke in SLOT_TRIALS:
+        check_slots(trace["manifest"],trace["files"][0],reordered=smoke=="slots")
     if smoke=="private":
         return private_report(data)
     if smoke in COURSES:
         from graph_course import verify_course
         return verify_course(data,angled=smoke=="angle")
+    if smoke=="world":
+        from graph_lifetime import check_world
+        return check_world(data)
+    if smoke=="mount":
+        from graph_lifetime import check_mount
+        return check_mount(data)
     if smoke in ISOLATED:
         from graph_lifetime import isolated_report
-        results = isolated_report(data,smoke!="stage",stock_input=smoke=="blend")
+        results = isolated_report(data,smoke!="stage",stock_input=smoke=="blend",rebind=smoke in REBIND)
         if smoke!="stage":
             from graph_sync import check_attack_onset, verify_sync
             transfer = smoke in ("sync","blend")
             check_attack_onset(trace,results,transfer=transfer)
             if transfer:
                 verify_sync(data,results)
+            if smoke in REBIND:
+                check_slot_receipts(data,results)
+            if smoke=="camera":
+                from graph_lifetime import check_camera
+                check_camera(trace,results)
         return results
     if smoke in LIFETIME:
         from graph_lifetime import report as lifetime_report
@@ -548,7 +628,33 @@ def report(data,smoke):
         require(a["actor"]!=b["actor"] and a["graph"]!=b["graph"] and a["template"]==b["template"] and
                 a["clone"]!=b["clone"] and b["edges"][0]["draw"]-a["edges"][0]["draw"]==(3 if smoke=="bear" else 30),
                 "Actor isolation or template sharing mismatch")
-        return results
+    if smoke in SLOT_TRIALS:
+        check_slot_receipts(data,results)
+    return results
+
+
+def check_slot_receipts(data,results):
+    from graph_sync import check_events
+    debug = data["debug"]
+    frames = {f["seq"]:f for f in debug["frames"]}
+    index = sources(debug)
+    counts = []
+    for r in results:
+        clips = [c for c in data["animation"]["frames"] if c["actor"]==r["actor"] and
+                 c["seq"] in frames and frames[c["seq"]]["graph"]==r["graph"] and c["clip"]=="Attack2"
+                 and 1<=frames[c["seq"]]["draw"]-r["baseline"]<=80]
+        require(sorted(frames[c["seq"]]["draw"]-r["baseline"] for c in clips)==list(range(1,81)),
+                "Missing live Attack2 control")
+        for c in clips:
+            frame = frames[c["seq"]]
+            nodes = [n for n in frame["nodes"] if n["kind"]==2 and n["source"] and
+                     index[n["source"]][1]["name"]=="Attack2"]
+            require(frame["actor"]==r["actor"] and len(nodes)==1 and
+                    nodes[0]["value"]==c["binding"]==r["binding"] and not c["truncated"] and
+                    abs(c["duration"]-80/60)<1e-5,"Wrong live Attack2 control")
+        counts.append(len(clips))
+    check_events(data,results)
+    print("Attack2 bindings:",[r["binding"] for r in results],"live samples:",counts)
 
 
 def trial(args,capture):
@@ -561,12 +667,26 @@ def trial(args,capture):
                 target = root/"Data"/HORSE
                 target.parent.mkdir(parents=True)
                 target.write_bytes(fixture())
+            if args.graph_smoke=="slots":
+                raw = helper("--actor-hkx",CHARACTER)
+                require(digest(raw)==STOCK_CHARACTER,"Unexpected stock character")
+                target = root/"Data"/CHARACTER
+                target.parent.mkdir(parents=True,exist_ok=True)
+                target.write_bytes(swap_slots(raw))
             animation = AnimationWriter(root/"Data" if args.graph_smoke else EXE.parent/"Data",
                                         root/"history",args.project)
             capture(args,name,animation=animation,graph=Graph(animation,args.graph_smoke,base))
     data = json.loads((OUT/(name+".json")).read_text())
     if args.graph_smoke in COURSES:
         data["queries"] = [json.loads(line) for line in (OUT/(name+".jsonl")).read_text().splitlines()]
+    if args.graph_smoke in SLOT_TRIALS:
+        samples = [json.loads(line) for line in (OUT/(name+".jsonl")).read_text().splitlines()]
+        forms = {r["seq"]:r["form"] for r in samples+data["graphOnly"]}
+        require(len(forms)==len(samples)+len(data["graphOnly"]) and
+                all(forms.get(f["seq"])==f["actor"] for f in data["debug"]["frames"]),
+                "Wrong motion capture for character test")
+        for tag in data["tags"]:
+            tag["actor"] = forms[tag["seq"]]
     if not args.graph_smoke and "manifest" in data["debug"]:
         debug = data["debug"]
         roots = {f["actor"] for f in debug["frames"] if f["owner"] and

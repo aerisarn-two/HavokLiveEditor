@@ -16,7 +16,8 @@ if (args.Length < 2)
             "| --set-bytes | --set-file-index <source> <project> | --patch-set <source> " +
             "| --set-test-patch <source> <omit|split|hands|paired|moving> | --idle-template <source> <output> " +
             "| --hkx-pose <source> <output> | --reload-index <project> | --reload-inventory | --graph-index <actor root> " +
-            "| --graph-project <project HKX> [additional BSAs in load order ...] | --graph-actor <FormKey> [plugins ...] | --graph-fixture [isolated]");
+            "| --graph-project <project HKX> [additional BSAs in load order ...] | --graph-actor <FormKey> [plugins ...] | --graph-fixture [isolated] " +
+            "| --paired-layout <animation> <driver rig> <partner rig>");
     return 2;
 }
 
@@ -81,6 +82,13 @@ if (args is [_, "--set-test-patch", var original, "omit" or "split" or "hands" o
     return 0;
 }
 var archive = Archive.CreateReader(GameRelease.SkyrimSE, Path.Combine(args[0], "Skyrim - Animations.bsa"));
+if (args is [_, "--paired-layout", var animationPath, var driverRig, var partnerRig])
+{
+    byte[] Read(string path) => archive.Files.Single(f =>
+        f.Path.Replace('\\','/').Equals(path, StringComparison.OrdinalIgnoreCase)).GetBytes();
+    GraphIndex.Paired(animationPath, Read(animationPath), Read(driverRig), Read(partnerRig));
+    return 0;
+}
 if (args is [_, "--graph-fixture"] or [_, "--graph-fixture","isolated"])
 {
     var horse = archive.Files.Single(f => f.Path.Replace('\\','/').Equals(

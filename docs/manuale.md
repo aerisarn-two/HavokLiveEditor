@@ -152,6 +152,8 @@ Apri **Attack sets** vicino a una creatura impegnata in mischia. **MovingAttack*
 
 Seleziona un cavallo e scegli **F6 → Live HKX → Attack2**. Serve il file di un’animazione, non lo scheletro, il grafo di comportamento o l’intero progetto.
 
+**Salita e discesa sono animazioni accoppiate.** Ciascuna usa un HKX condiviso con uno scheletro che combina cavaliere e cavallo. La procedura per un solo attore descritta qui non supporta questi file.
+
 ![Campionamento della clip del cavallo selezionato](../screenshots/creature-guide/live.png)
 
 A **0,667 s** il baricentro del cavallo modificato è più alto di 7 unità: **110,554** contro **103,554** nel cavallo di confronto. Confronta lo stesso osso allo stesso istante.
@@ -163,6 +165,8 @@ A **0,667 s** il baricentro del cavallo modificato è più alto di 7 unità: **1
 5. Torna in Skyrim e riproduci la clip. **Revision** indica che il file ha superato i controlli. **Waiting for matching clip sample** significa che l’attore non l’ha ancora usato. Cerca **Preview** sul bersaglio e alterna con **F8** per il confronto con **Original**. L’altro attore deve continuare a usare l’originale.
 
 Puoi passare dalla prima alla terza persona e viceversa per controllare la posa da un’altra angolazione. L’anteprima resta sul cavallo selezionato.
+
+Dopo aver caricato una partita, riapri **F10 → F6** e seleziona di nuovo attore e clip. Usa il nuovo percorso indicato da **Watcher**. Il numero di binding dipende dal file del personaggio: quando confronti due configurazioni, cerca la clip per nome.
 
 ## 8 · Verificare e salvare l’animazione
 

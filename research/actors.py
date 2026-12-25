@@ -208,14 +208,17 @@ def capture(args, name, writer=None, cold=False, *, gait=None, rigs=None, animat
     inventory = {}
     creatures = args.creatures or args.project
     cell = "QASmoke" if creatures else "WhiterunBanneredMare"
+    save_name = "HLEGraph"+uuid4().hex[:16] if graph and graph.smoke=="world" else None
     with sandbox() as session, test_cell(loose=bool(writer or animation), cell=cell,
-                                          gait=bool(gait or animation),
+                                          gait=bool(gait or animation),save_name=save_name,
                                           fixed_step=bool((reload and args.reload_smoke=="event") or
                                                           (graph and (graph.clock or args.graph_smoke)))), ExitStack() as stack:
         if animation:
             if graph:
                 animation.stage(9)
                 graph.stage(session)
+                if save_name:
+                    (GAME/"hle-graph-save.txt").write_text(save_name)
             elif reload:
                 reload.stage(session,5 if cold else getattr(args,"reload_trial",0))
                 if not cold:
@@ -304,7 +307,7 @@ def capture(args, name, writer=None, cold=False, *, gait=None, rigs=None, animat
                     from graph_course import trace_course
                     graph.paths = trace_course(va,command,pointer,session)
                     return
-                if graph and args.graph_smoke in ("lifetime","replace","stage","swap","sync","blend"):
+                if graph and graph.lifetime_probe:
                     from graph_lifetime import trace
                     graph.lifetime = trace(va,command,pointer,session,graph.candidate,args.graph_smoke)
                     return
@@ -345,7 +348,12 @@ def capture(args, name, writer=None, cold=False, *, gait=None, rigs=None, animat
                     print("Verified 37893 path request; player yaw", struct.unpack("<f", struct.pack("<I", pointer(player+0x50)&0xffffffff))[0])
                     command(f"delete break {path[1]}")
                 run(va, command, pointer, session, False)
-            observe(check_ledger(), watch, log_name=name + ".log")
+            addresses = check_ledger()
+            if graph and graph.smoke=="mount":
+                from graph_sync import check_sync_names
+                from verify import PE
+                check_sync_names(PE(EXE),addresses)
+            observe(addresses, watch, log_name=name + ".log")
             for i, actor in enumerate(group):
                 form, _ = ACTOR.unpack_from(session, ROSTER+i*ACTOR.size)
                 inventory[f"{form:08X}"] = actor
@@ -357,14 +365,18 @@ def capture(args, name, writer=None, cold=False, *, gait=None, rigs=None, animat
         data["roster"] = inventory
         if graph:
             data["debug"] = graph.decode(session)
-            if graph.course or args.graph_smoke in ("sync","blend"):
+            if graph.course or graph.rebind or args.graph_smoke in ("sync","blend","mount"):
                 forms = {r["seq"]:r["form"] for r in rows}
                 for tag in data["tags"]:
                     tag["actor"] = forms[tag["seq"]]
             if graph.course:
                 data["debug"].update(paths=graph.paths, assets=graph.assets)
-            if args.graph_smoke in ("lifetime","replace","stage","swap","sync","blend"):
+            if graph.lifetime_probe:
                 data["debug"]["lifetime"] = graph.lifetime
+                if graph.smoke=="mount":
+                    data["debug"]["riders"] = graph.riders
+                if graph.rebind:
+                    data["debug"]["privateManifest"] = graph.private_manifest
                 if hasattr(graph,"assets"):
                     data["debug"]["assets"] = graph.assets
         if reload:
@@ -493,7 +505,7 @@ if __name__ == "__main__":
     parser.add_argument("--combat", action="store_true", help="use a deer target for the SetData inspector")
     tests = parser.add_mutually_exclusive_group()
     tests.add_argument("--inspect-graph", action="store_true", help="inspect live nodes for --project")
-    tests.add_argument("--graph-smoke", choices=("horse","bear","step","lifetime","transition","replace","private","stage","swap","sync","blend","course","angle"),
+    tests.add_argument("--graph-smoke", choices=("horse","bear","step","lifetime","transition","replace","private","stage","swap","sync","blend","course","angle","slots","slots-stock","rebind","camera","world","mount"),
                        help="trace paired Attack2 transitions, horse graph recreation or a new HKX edge")
     tests.add_argument("--reload-smoke", choices=("pose","duration","event","motion"),
                        help="verify one HKX change, save and cold-load in disposable Data")

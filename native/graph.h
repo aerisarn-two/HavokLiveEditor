@@ -10,10 +10,12 @@ namespace graphtrace {
     constexpr uint32_t transitionFixture=5;
     constexpr uint32_t privateEdge=6;
     constexpr uint32_t stageGraph=7, swapGraph=8, syncGraph=9, courseGraph=10, blendGraph=11, angleGraph=12;
+    constexpr uint32_t cameraGraph=13, worldGraph=14, mountGraph=15;
     constexpr bool isCourse(uint32_t mode) { return mode==courseGraph || mode==angleGraph; }
     constexpr bool transfersBlend(uint32_t mode) { return mode==syncGraph || mode==blendGraph; }
     constexpr uint32_t discardAt=200, installAt=270, restoreAt=500, idleWindow=40;
     constexpr uint32_t courseRestore=945;
+    constexpr bool longTrial(uint32_t mode) { return isCourse(mode) || mode==mountGraph; }
     struct Node {
         uint32_t source, original, clone, id, kind;
         int delta, value;
@@ -26,7 +28,7 @@ namespace graphtrace {
     };
     enum : uint32_t { event=1, condition, blend, control, tracepoint, retirement, revision,
                       variableLink, eventLink, channelLink, cacheLink, propertyLink, migration, auditHeader,
-                      actorRead, cacheAfter, vectorRead };
+                      actorRead, cacheAfter, vectorRead, world, paired, mount };
     struct Signal {
         uint32_t ready, actor, draw, kind, owner, clone;
         int key, before, after;
@@ -44,8 +46,13 @@ namespace graphtrace {
     void target(uint32_t form);
     uint32_t watchedClip(uint32_t graph,uint32_t fallback);
     void replayPrivate(RE::Actor& actor,uint32_t serial);
-    void rebuild(RE::Actor& actor,uint32_t draw);
+    void rebuild(RE::Actor& actor,uint32_t draw,bool afterLoad=false);
     void audit(RE::Actor& actor);
+#ifndef HLE_IN_PROCESS
+    unsigned worldSample(RE::Actor& actor,int phase);
+    void worldMessage(int message,bool ok);
+    void activateMount(RE::Actor& horse,RE::Actor& rider,int draw);
+#endif
     void resume();
     void observe(const RE::hkbBehaviorGraph&,uint32_t actor,uint32_t slot,uint32_t token,uint32_t step);
     void disable();
