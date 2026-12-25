@@ -108,7 +108,7 @@ def check_events(data,results):
     times = {"SoundPlay":1,"weaponSwing":20,"preHitFrame":24,"HitFrame":34,"returnToDefault":80,
              "attackStop":80,"HorseLocomotion":80,"HorseIdle":81}
     for result in results:
-        start = result["edges"][0]["draw"]
+        start = result["baseline"]
         for name,offset in times.items():
             seq = receipts[result["actor"],start+offset,name.casefold()]
             require(len(seq)==1 and frames[seq[0]]["graph"]==result["graph"],"Missing or duplicate "+name)
@@ -138,6 +138,29 @@ def check_events(data,results):
     print(len(dispatch),"machine events (actor/draw/name),",sum(map(len,receipts.values())),"horse receipts")
 
 
+def check_attack_onset(debug,results,*,transfer):
+    """Compare the entry ramp, not the clip clock or a later idle transition."""
+    lags = []
+    for i,result in enumerate(results):
+        entry = result["edges"][0]
+        extended = transfer and i==1  # A's middle attack, on the private graph
+        require(entry["variable"]=="blendFast" and entry["duration"]==(.2 if extended else .1)
+                and entry["weights"]==(11 if extended else 5),"Unexpected effective FastReset duration")
+        start = result["baseline"]
+        rows = sorted((f for f in debug["frames"] if f["actor"]==result["actor"] and
+                       f["graph"]==result["graph"] and start<=f["draw"]<=start+4),
+                      key=lambda f:f["order"])
+        require([f["draw"]-start for f in rows]==list(range(5)),"Incomplete attack onset")
+        values = [variables(debug,f) for f in rows]
+        require(values[0]["Speed"]==0 and not values[0]["IsAttacking"] and
+                all(v["Speed"]>0 and v["IsAttacking"] for v in values[1:]),"Unexpected attack or Speed onset")
+        selectors = [v["iSyncIdleLocomotion"] for v in values]
+        expected = [0,0,0,0,1] if extended else [0,0,1,1,1]
+        require(selectors==expected,f"Unexpected attack selector lag at draw {start}: {selectors}")
+        lags.append(selectors.index(1)-1)
+    print("Attack selector lag after first positive Speed (draws): A",lags[:3],"B",lags[3:])
+
+
 def verify_sync(data,results):
     d = data["debug"]
     first,peer = d["actors"]
@@ -153,18 +176,19 @@ def verify_sync(data,results):
         and math.isclose(s["phase"],.2,abs_tol=1e-6) and abs(s["weight"]-.1*(i+1))<1e-6
         and s["order"]<revisions[i]["order"] and 0<=revisions[i]["draw"]-s["draw"]<=1
         for i,s in enumerate(edits)) and edits[1]["clone"]==revisions[1]["clone"],"Wrong type rejection or transfer")
-    for i,result in enumerate(results):
-        edge = result["edges"][0]
-        require(edge["variable"]=="blendFast" and edge["duration"]==(.2 if i==1 else .1)
-                and edge["weights"]==(11 if i==1 else 5),"Unexpected effective FastReset duration")
     for f in d["frames"]:
         edited = f["actor"]==first and edits[0]["order"]<f["order"]<revisions[2]["order"]
         require(abs(variables(d,f)["blendFast"]-(.2 if edited else .1))<1e-6,"Unexpected blendFast history")
     attacks = [r for r in d["lifetime"] if r["id"]==38048]
     inputs = [r for r in d["lifetime"] if r["id"]=="inputID"]
-    require(len(inputs)==len(attacks) and all(a["wrapper"]==r["wrapper"] and a["draw"]==r["draw"]
-            and a["input"].casefold()==r["input"].casefold() and r["local"]==(132 if i==2 else 129)
-            for i,(a,r) in enumerate(zip(attacks,inputs))),"Wrapper resolved wrong event")
+    # Present can advance between any two stops in the same notification.
+    # The wrapper lookup must sit between its actor call and root dispatch.
+    ordered = sorted(results,key=lambda r:r["edges"][0]["draw"])
+    require(len(inputs)==len(attacks)==len(ordered) and all(
+        a["actor"]==result["actor"] and a["wrapper"]==r["wrapper"] and
+        a["draw"]<=r["draw"]<=result["edges"][0]["draw"] and
+        a["input"].casefold()==r["input"].casefold() and r["local"]==result["edges"][0]["id"]
+        for a,r,result in zip(attacks,inputs,ordered)),"Wrapper resolved wrong event")
     audits = defaultdict(list)
     for r in signals:
         if r["kind"] in ("variableLink","eventLink","propertyLink","channelLink","cacheLink",

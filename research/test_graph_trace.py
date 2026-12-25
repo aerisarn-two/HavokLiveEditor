@@ -375,6 +375,11 @@ class GraphSwapTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError,"Wrong replay input"):
             report(self.data,"swap")
 
+    def test_notification_before_last_idle_update(self):
+        self.calls[2]["draw"] -= 2
+        with self.assertRaisesRegex(RuntimeError,"Dispatch does not match"):
+            report(self.data,"swap")
+
     def test_peer_retired(self):
         end = next(s for s in self.debug["signals"] if s["kind"]=="retirement")
         end["actor"] = self.debug["actors"][1]
@@ -434,6 +439,20 @@ class GraphSyncTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError,"Wrapper resolved"):
             report(self.data,"sync")
 
+    def test_different_input_is_not_a_blend_control(self):
+        with self.assertRaisesRegex(RuntimeError,"Wrong replay input"):
+            report(self.data,"blend")
+
+    def test_early_selector_despite_long_blend(self):
+        attack = next(r for r in self.debug["signals"] if r["kind"]=="event" and
+                      r["key"]==132 and r["after"]==21 and r["before"]==0)
+        frame = sorted((f for f in self.debug["frames"] if f["owner"]==2 and f["order"]>attack["order"]),
+                       key=lambda f:f["order"])[1]
+        names = [v["name"] for v in self.debug["files"][1]["variables"]]
+        frame["words"][names.index("iSyncIdleLocomotion")] = 1
+        with self.assertRaisesRegex(RuntimeError,"selector lag"):
+            report(self.data,"sync")
+
     def test_echoed_input(self):
         f = next(f for f in self.debug["frames"] if f["owner"]==2)
         self.data["tags"].append(dict(actor=f["actor"],seq=f["seq"],tag="idleChairSitting"))
@@ -453,6 +472,31 @@ class GraphSyncTest(unittest.TestCase):
                     source["name"] = "SoundPlay"
         with self.assertRaisesRegex(RuntimeError,"trigger provenance"):
             report(self.data,"sync")
+
+
+class GraphBlendTest(unittest.TestCase):
+    def setUp(self):
+        path = OUT/"graph-blend.json"
+        if not path.exists():
+            self.skipTest("Run actors.py --graph-smoke blend first")
+        self.data = json.loads(path.read_bytes())
+
+    def test_receipt_clock_in_each_generation(self):
+        results = report(self.data,"blend")
+        frames = self.data["debug"]["frames"]
+        clips = {f["seq"] for f in self.data["animation"]["frames"] if f["clip"]=="Attack2"}
+        hits = {t["seq"] for t in self.data["tags"] if t["tag"]=="HitFrame"}
+        for r in results:
+            attack = [f for f in frames if f["graph"]==r["graph"] and f["seq"] in clips
+                      and r["baseline"]<f["draw"]<=r["baseline"]+80]
+            hit, = [f for f in attack if f["seq"] in hits]
+            self.assertEqual(hit["step"]-min(f["step"] for f in attack),33)
+
+    def test_late_wrapper_dispatch(self):
+        inputs = [r for r in self.data["debug"]["lifetime"] if r["id"]=="inputID"]
+        inputs[2]["draw"] += 2  # beyond either possible dispatch draw
+        with self.assertRaisesRegex(RuntimeError,"Wrapper resolved"):
+            report(self.data,"blend")
 
 
 class GraphCourseTest(unittest.TestCase):

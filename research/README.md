@@ -2448,8 +2448,67 @@ inputs matched the previous effective sample. Independent HKSK replay:
 6,508/6,508 state matches, max error 0; 47,959 MOVT reads without edits.
 51 graph tests and all eleven offline modes passed. Game and debugger
 exited; sandbox and temporary INI removed. Zero selector lag here does
-not explain the attack-only lag. Next: test nonzero direction on an
-angled course and isolate `blendFast` from the different attack input.
+not explain the attack-only lag.
+
+### Attack input versus entry blend (AE 1.7.104, 2026-12-25)
+
+```bash
+python3 HavokLiveEditor/research/actors.py --graph-smoke blend --screenshot
+python3 HavokLiveEditor/research/actors.py --graph-smoke blend --offline
+```
+
+`blend` (HLEJ mode 11) uses the same `HLE01Behavior.hkx` and typed
+`blendFast` transfer as `sync`, but sends `attackStart_Attack2` #129
+to both horses on all three passes. The extra #132 edge is still present.
+Debug DLL `51a7ae195dbdbeaee471c48452f9c730863f093ee19eb1c7bc46a348190b5c97`,
+Replay `8d627f1b3f800f630e97e2c54c914bbe77988b3a79f1bbf9ff2230af1f11364d`,
+HKSK `d59b780d…`, 416 AE IDs, 70 RTTI tables, 92 slots.
+
+`build/havok-live/graph-blend.json` SHA-256
+`22a1f525feee84be2cf50d31d5f8640ad6e8e0e3ad7f120da1e6273fd8c64f43`.
+FF000815 G17 → G19 → G20; FF000819 G18 uninterrupted. Discard, install,
+restore at draws 201, 285, 502. WineDbg stopped at `SkyrimSE.exe.unpacked`
+`+0xbcf76e` (63591+DE) via `+0xbc0cee`, `+0x554260`, `animation::replay`
+(`plugin.cpp:566`). The middle attack on A used wrapper 25, EDI=0x81.
+All six wrapper IDs agreed with the root dispatch. Six complete audits,
+72 horse receipts, 1,492 frames, 3,291 signals, no drops.
+
+**First replay rejected: apparent 79-draw attack.** On A's private graph,
+the state change at order 2300 preceded draw 341's update (order 2304).
+Draw 340 was the last idle frame. Speed rose at 341, selector at 344,
+HitFrame at 374 and return at 420. On B, 38048 at 371 reached the wrapper
+and root at 372. Use the ordered idle frame to count animation steps;
+require consecutive graph steps and draws, notification between that frame
+and dispatch, and match the resolved wrapper input to the actual dispatch.
+Replay of the same capture then passed without changing the clip clock.
+
+**Same-build controls.** Repeated `sync` and `swap` under WineDbg; prior
+captures are in `build/havok-live/pre-blend-20261224/`. The `sync` replay
+also exposed the render boundary between wrapper and root: A's first
+notification and wrapper lookup were at 49, root dispatch at 50. Require
+`last idle ≤ notification ≤ lookup ≤ dispatch ≤ last idle + 1` where
+lookup is probed, matching actor, wrapper, spelling (case-insensitive)
+and local ID. All three captures passed offline with those checks.
+
+| Mode (JSON SHA-256 prefix) | A / B | A private input | FastReset on A (s) | Selector lag A / B (draws) |
+|---|---|---|---|---|
+| `swap` `b09ba830…` | FF000809 / FF000818 | #132 | .10 / .10 / .10 | 1/1/1 · 1/1/1 |
+| `sync` `38b22868…` | FF000803 / FF000805 | #132 | .10 / .20 / .10 | 1/3/1 · 1/1/1 |
+| [blend](../screenshots/2026-12-25-graph-blend.png) `22a1f525…` | FF000815 / FF000819 | #129 | .10 / .20 / .10 | 1/3/1 · 1/1/1 |
+
+At 60 Hz, `Speed` first rose on step 1 in every attack. At .10 s its
+first four values were 2.1193, 7.4174, 14.3051, 21.1927 units/s; at
+.20 s they were 0.5629, 2.1193, 4.4703, 7.4174 for **both** inputs.
+`iSyncIdleLocomotion` reached 1 on step 2 vs 4. The extra two draws
+followed the longer entry blend, not the choice of #132. All 18 Attack2
+receipts for HitFrame were at .566667 s and all 18 returns at 1.333333 s
+(binding 1). This does not establish a general speed threshold.
+
+Each run ended at `+0x8f8de0`, with the stock graph restored, no dropped
+signals and the temporary Data and INI removed. All 12 offline graph modes
+and 86 research tests passed. The Release build
+`8f88d9f2…` linked with both SKSE exports and no external managed runtime.
+Next: try an angled course and check `Direction` against the sampler.
 
 ### Deferred calibration experiments
 

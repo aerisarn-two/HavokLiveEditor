@@ -254,8 +254,17 @@ software Vulkan, then passed on default Vulkan. DLL `cc97d207…`, Replay
 checks, 468.83/504.40 units of travel. Both selectors rose on the first
 positive speed draw. No variable transfer. 51 tests, eleven offline modes.
 
-Next: test a nonzero `Direction` on an angled course. Isolate `blendFast`
-from the private attack input before attributing the 1/3/1 draw lag to it.
+**[Attack input versus entry blend](research/README.md#attack-input-versus-entry-blend-ae-17104-2026-12-25).**
+`--graph-smoke blend` keeps #129 for all six attacks. DLL `51a7ae19…`:
+FF000815 G17 → G19 → G20, FF000819 G18. A's selector still lagged
+Speed by 1/3/1 draws and B's by 1/1/1. The first replay miscounted
+an attack when dispatch preceded the update on the same draw. Counting
+from the last idle frame by capture order kept HitFrame at +34 steps
+and return at +80. All six audits and the restore passed. Same-build
+`sync` (#132, .20 s) reproduced the delay; `swap` (#132, .10 s) did not.
+HitFrame stayed at .566667 s in all 18 attacks.
+
+Next: test a nonzero `Direction` on an angled course.
 Check a non-stock character's binding order in a live loose profile before
 generalizing structural edits. Track the intermittent pose fault.
 Save/load and view switches during structural replacement, synchronized

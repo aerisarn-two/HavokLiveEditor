@@ -33,7 +33,7 @@ def trace_choice(va,command,pointer):
 def trace(va, command, pointer, session, candidate=None, mode=None):
     probes, rows = {}, []
     tokens = {0:0}
-    isolated = mode in ("stage","swap","sync")
+    isolated = mode in ("stage","swap","sync","blend")
 
     def watch(key):
         bp = re.search(r"Breakpoint (\d+) at ",command(f"break *{va[key]:#x}"))
@@ -75,7 +75,7 @@ def trace(va, command, pointer, session, candidate=None, mode=None):
 
     watch(38048)
     watch(50790)
-    if mode=="sync":
+    if mode in ("sync","blend"):
         va = va | {"inputID":va[63591]+0xde}
     attacks = 0
     for _ in range(300):
@@ -103,7 +103,7 @@ def trace(va, command, pointer, session, candidate=None, mode=None):
             require("havokliveeditor" in command("bt").lower(),"Unexpected attack caller")
             row.update(snapshot(obj-0x38))
             row["input"] = name
-            if mode=="sync":
+            if mode in ("sync","blend"):
                 # Only break inside the wrapper for our synchronous replay.
                 # Idle AI also enters 63591 on animation workers.
                 watch("inputID")
@@ -283,7 +283,7 @@ def check_swap(rows,old,new,control,restore):
     return source
 
 
-def isolated_report(data,swap):
+def isolated_report(data,swap,*,stock_input=False):
     from graph_trace import STOCK, REVISION, ISOLATED_HASHES, analyze
     debug = data["debug"]
     first,peer = debug["actors"]
@@ -298,7 +298,7 @@ def isolated_report(data,swap):
     require(all(old[k]==control[k]!=0 for k in ("project","template","data","eventMap","variableMap")) and
             all(old[k]!=control[k] for k in ("ref","process","model","manager","wrapper","graph","values","cache")),
             "Expected two actors sharing stock behavior")
-    require([a["input"].casefold() for a in attacks]==["idlechairsitting" if swap and i==2 else "attackstart_attack2"
+    require([a["input"].casefold() for a in attacks]==["idlechairsitting" if swap and not stock_input and i==2 else "attackstart_attack2"
                                                       for i in range(len(attacks))],"Wrong replay input")
     revisions = [s for s in debug["signals"] if s["kind"]=="revision"]
     expected = [(200,1,1,0)]
@@ -347,15 +347,18 @@ def isolated_report(data,swap):
                         "Unexpected graph generation")
             require(all(f["owner"]==(2 if edited else 1) and len(f["words"])==76 for f in part),
                     "Wrong live graph owner or variable layout")
-            results.append(analyze(block,actor,part,signals,"swap" if edited else "stage"))
-    require(all(r["edges"][0]["draw"]==a["draw"] for r,a in zip(results,attacks[::2]+attacks[1::2])),
+            mode = "blend" if stock_input else "swap"
+            results.append(analyze(block,actor,part,signals,mode if edited else "stage"))
+    require(all(r["baseline"]<=a["draw"]<=r["edges"][0]["draw"]
+                for r,a in zip(results,attacks[::2]+attacks[1::2])),
             "Dispatch does not match replay notification")
     require(len({r["graph"] for r in results})==(4 if swap else 2) and
             all((r["template"]!=results[0]["template"])==(swap and i==1) for i,r in enumerate(results)),
             "Unexpected graph or Attack2 template sharing")
     print("Validated and discarded isolated wrapper;",len(results),"attacks verified;",peer,"uninterrupted")
     if swap:
-        print(first,"stock -> IdleChairSitting #132 -> stock; generations",[r["graph"] for r in results[:3]])
+        entry = "attackStart_Attack2 #129" if stock_input else "IdleChairSitting #132"
+        print(first,"stock -> private",entry,"-> stock; generations",[r["graph"] for r in results[:3]])
     return results
 
 

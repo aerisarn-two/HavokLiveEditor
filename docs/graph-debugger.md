@@ -123,6 +123,7 @@ python3 HavokLiveEditor/research/actors.py --graph-smoke private --screenshot
 python3 HavokLiveEditor/research/actors.py --graph-smoke stage
 python3 HavokLiveEditor/research/actors.py --graph-smoke swap --screenshot
 python3 HavokLiveEditor/research/actors.py --graph-smoke sync --screenshot
+python3 HavokLiveEditor/research/actors.py --graph-smoke blend --screenshot
 python3 HavokLiveEditor/research/actors.py --graph-smoke course --screenshot
 python3 HavokLiveEditor/research/actors.py --graph-smoke bear --offline
 python3 -m unittest discover -s HavokLiveEditor/research -p 'test_graph_trace.py'
@@ -166,6 +167,16 @@ The structural tests run in temporary Data:
   fixed test fixture; it restarts at idle and does not migrate a running clip.
 - `sync` adds the [engine checks](#engine-links) to `swap`. Replay with
   `python3 HavokLiveEditor/research/actors.py --graph-smoke sync --offline`.
+- `blend` repeats `sync` with [attackStart_Attack2 #129](../screenshots/2026-12-25-graph-blend.png)
+  for all six attacks.
+  Compare the middle attack on A: `swap` uses #132 at 0.10 s, `sync` uses
+  #132 at 0.20 s, and `blend` uses #129 at 0.20 s. Replay each with
+  `--offline`. The reported lag counts draws from the first positive `Speed`
+  to `iSyncIdleLocomotion` becoming 1. Check `HitFrame` separately against
+  the clip clock. `baseline` is the last idle draw before the root changes
+  state, determined by capture order on that graph. A notification can
+  precede or follow the graph update in the same draw. Count `HitFrame`
+  from that baseline (+34 steps), not from the debugger stop.
 - `course` rebuilds A at rest without transferring variables, then sends
   A and B toward separate targets 90 draws apart. It compares seven channel
   audits per horse with the corresponding graph frames, the SpeedData
@@ -201,7 +212,7 @@ Flag 1 means silent. `actorResponse` and `playerOverride` describe outgoing
 response routes, not evidence that a handler ran. `triggers` lists authored
 behavior triggers; animation annotations appear separately in live frames.
 
-In the horse `sync` capture, filter `debug.signals` by actor and draw.
+In horse `sync` and `blend` captures, filter `debug.signals` by actor and draw.
 `variableLink` resolves each name to the current clone's word, `actorRead`
 compares the word to the typed holder getter and `vectorRead` checks the
 three exposed components of `TargetLocation`. `channelLink` checks each

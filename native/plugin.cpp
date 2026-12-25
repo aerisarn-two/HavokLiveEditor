@@ -560,7 +560,7 @@ void animation::replay(uint32_t form, const char* event, uint32_t privateRequest
             if (!ref || firstWord(ref.get()) != actorTable || ref->GetFormID() != form ||
                 firstWord(reinterpret_cast<const byte*>(ref.get())+0x38) != address(207892)) continue;
             auto actor=static_cast<RE::Actor*>(ref.get());
-            if (animation::editor.trial==graphtrace::trial && session->debug.smoke==graphtrace::syncGraph)
+            if (animation::editor.trial==graphtrace::trial && graphtrace::transfersBlend(session->debug.smoke))
                 graphtrace::audit(*actor);
             if (privateRequest) graphtrace::replayPrivate(*actor,privateRequest);
             else actor->NotifyAnimationGraph(RE::BSFixedString(name.c_str()));
@@ -892,7 +892,8 @@ void drawn()
             const unsigned attack=swap ? 340 : 290;
             if (draw==attack || draw==attack+30 || (swap && (draw==570 || draw==600)))
                 animation::replay(session->roster[draw==attack+30 || draw==600].form,
-                    swap && draw==attack ? "IdleChairSitting" : "attackStart_Attack2");
+                    swap && draw==attack && session->debug.smoke!=graphtrace::blendGraph ?
+                        "IdleChairSitting" : "attackStart_Attack2");
         }
         if (session->debug.smoke==graphtrace::privateEdge) {
             if (draw==78 || draw==320) animation::replay(session->roster[1].form,"attackStart_Attack2");

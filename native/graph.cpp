@@ -300,7 +300,7 @@ namespace {
         if (!wrapper || wrapper->holder!=old->holder || field<uintptr_t>(wrapper)!=wrapperTable ||
             !build(wrapper,path,lazy)) return false;
         stage->validated=validate(wrapper,*stage);
-        const bool migrate=capture->smoke==syncGraph && stage->expected==2;
+        const bool migrate=transfersBlend(capture->smoke) && stage->expected==2;
         if (!stage->validated || (migrate && !transferBlend(*stage,wrapper)) || stage->reject) {
             // Deactivate assumes an active node list. Drop both pre-activation
             // references as in 63585's failure tail, before wrapper destruction.
@@ -425,7 +425,7 @@ namespace {
 
 bool install(Capture& data,uint32_t& counter)
 {
-    if (data.smoke>courseGraph || data.clock || data.count || data.dropped || !load()) return false;
+    if (data.smoke>blendGraph || data.clock || data.count || data.dropped || !load()) return false;
     if (data.smoke>=lifetime && strcmp(animation::editor.project,"HorseProject")) return false;
     capture=&data;
     draws=&counter;
@@ -549,7 +549,7 @@ void target(uint32_t form) { subject=form; }
 void audit(RE::Actor& actor)
 {
     Manager manager;
-    if (!enabled || (capture->smoke!=syncGraph && capture->smoke!=courseGraph) ||
+    if (!enabled || (!transfersBlend(capture->smoke) && capture->smoke!=courseGraph) ||
         !actor.GetAnimationGraphManagerImpl(manager) || !manager) return;
     RE::BSSpinLockGuard lock(manager->GetRuntimeData().updateLock);
     if (manager->graphs.size()!=1) return;
@@ -684,7 +684,7 @@ void rebuild(RE::Actor& actor,uint32_t draw)
         float speed;
         if (!old->GetGraphVariableFloat(RE::BSFixedString("Speed"),speed) || speed!=0) return;
     }
-    if (capture->smoke==syncGraph && draw==discardAt) {
+    if (transfersBlend(capture->smoke) && draw==discardAt) {
         const RE::BSFixedString name("blendFast");
         float baseline;
         if (files[1].vars.size()!=76 || files[1].vars[26]!="blendFast" ||
@@ -715,7 +715,7 @@ void rebuild(RE::Actor& actor,uint32_t draw)
     const bool attached=built && next!=old && next->rootNode==old->rootNode &&
                         next->behaviorGraph && next->behaviorGraph->isActive;
     if (stage.validated && followSwap()) {
-        if (stage.reject && !built && next==old && (capture->smoke!=syncGraph || stage.mismatch)) pending=installAt;
+        if (stage.reject && !built && next==old && (!transfersBlend(capture->smoke) || stage.mismatch)) pending=installAt;
         if (!stage.reject && attached && !restore) pending=restoreDraw;
     }
     Signal s{0,subject,drawID(),revision,owner(next->behaviorGraph),token(next),int(draw),

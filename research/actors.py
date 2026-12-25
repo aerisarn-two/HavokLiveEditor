@@ -304,7 +304,7 @@ def capture(args, name, writer=None, cold=False, *, gait=None, rigs=None, animat
                     from graph_course import trace_course
                     graph.paths = trace_course(va,command,pointer,session)
                     return
-                if graph and args.graph_smoke in ("lifetime","replace","stage","swap","sync"):
+                if graph and args.graph_smoke in ("lifetime","replace","stage","swap","sync","blend"):
                     from graph_lifetime import trace
                     graph.lifetime = trace(va,command,pointer,session,graph.candidate,args.graph_smoke)
                     return
@@ -357,13 +357,13 @@ def capture(args, name, writer=None, cold=False, *, gait=None, rigs=None, animat
         data["roster"] = inventory
         if graph:
             data["debug"] = graph.decode(session)
-            if args.graph_smoke in ("sync","course"):
+            if args.graph_smoke in ("sync","blend","course"):
                 forms = {r["seq"]:r["form"] for r in rows}
                 for tag in data["tags"]:
                     tag["actor"] = forms[tag["seq"]]
             if args.graph_smoke=="course":
                 data["debug"].update(paths=graph.paths, assets=graph.assets)
-            if args.graph_smoke in ("lifetime","replace","stage","swap","sync"):
+            if args.graph_smoke in ("lifetime","replace","stage","swap","sync","blend"):
                 data["debug"]["lifetime"] = graph.lifetime
                 if hasattr(graph,"assets"):
                     data["debug"]["assets"] = graph.assets
@@ -493,7 +493,7 @@ if __name__ == "__main__":
     parser.add_argument("--combat", action="store_true", help="use a deer target for the SetData inspector")
     tests = parser.add_mutually_exclusive_group()
     tests.add_argument("--inspect-graph", action="store_true", help="inspect live nodes for --project")
-    tests.add_argument("--graph-smoke", choices=("horse","bear","step","lifetime","transition","replace","private","stage","swap","sync","course"),
+    tests.add_argument("--graph-smoke", choices=("horse","bear","step","lifetime","transition","replace","private","stage","swap","sync","blend","course"),
                        help="trace paired Attack2 transitions, horse graph recreation or a new HKX edge")
     tests.add_argument("--reload-smoke", choices=("pose","duration","event","motion"),
                        help="verify one HKX change, save and cold-load in disposable Data")

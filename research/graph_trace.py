@@ -19,7 +19,7 @@ HORSE = "meshes/actors/horse/behaviors/horsebehavior.hkx"
 STOCK = "4c8bb97e7cff2bce9a19ceb78fa72193fa7a2afeaf88e2747e3c08371648fb2c"
 FIXTURE = "93821dbb6b2132c92c351cd127c8ab81fcc6986e95063a721c243e14d5e62246"
 LIFETIME = ("lifetime","replace")
-ISOLATED = ("stage","swap","sync","course")
+ISOLATED = ("stage","swap","sync","blend","course")
 REVISION = "b18dd66911cf65396bc9851e8f8ff877a9f2977921770295ea0ed6b3263e390d"
 PRIVATE = HORSE.replace("horsebehavior","hle01behavior")
 ISOLATED_HASHES = {
@@ -127,7 +127,7 @@ class Graph:
                     out.write(Path(self.loose[key]).read_bytes())
             require(digest(dest.read_bytes())==expected,"Project changed during staging: "+key)
         modes = {None:0,"horse":1,"bear":2,"step":3,"lifetime":4,"replace":4,"transition":5,"private":6,
-                 "stage":7,"swap":8,"sync":9,"course":10}
+                 "stage":7,"swap":8,"sync":9,"course":10,"blend":11}
         struct.pack_into("<I",session,GRAPH,modes[self.smoke])
         self.candidate = None
         if self.smoke in ISOLATED:
@@ -324,8 +324,9 @@ def analyze(data,actor,frames,signals,smoke):
     enter,leave = changes
     resolved = []
     entry = "attackStart_Attack2"
-    if smoke=="swap":
-        entry = "IdleChairSitting"
+    if smoke in ("swap","blend"):
+        if smoke=="swap":
+            entry = "IdleChairSitting"
         added, = [e for e in machine["details"]["edges"] if e["id"]==132]
         stock, = [e for e in machine["details"]["edges"] if e["id"]==129]
         require(file["hash"]==REVISION and added==stock | {"id":132},"Not the isolated transition")
@@ -390,6 +391,16 @@ def analyze(data,actor,frames,signals,smoke):
 
     active = [f for f in frames if enter["order"]<f["order"]<leave["order"]]
     require(len(active)>=30 and all(one(f,"RootBehavior")["value"]==attack for f in active),"Short attack")
+    # A synchronous notification can land on either side of this draw's
+    # graph update. Keep its actual draw for the debugger join, but count
+    # clip steps from the last idle frame on this generation.
+    baseline = enter["draw"]
+    if smoke in ("stage","swap","blend"):
+        idle = max((f for f in frames if f["order"]<enter["order"]),key=lambda f:f["order"])
+        baseline = idle["draw"]
+        require(0<=enter["draw"]-baseline<=1 and all(
+            f["draw"]==baseline+i and f["step"]==idle["step"]+i for i,f in enumerate(active,1)),
+            "Discontinuous attack clock")
     redirected = smoke=="private"
     clip_name = "Attack1" if redirected else "Attack2"
     clip = one(active[len(active)//2],clip_name)
@@ -433,7 +444,7 @@ def analyze(data,actor,frames,signals,smoke):
     else:
         require(not controls,"Unexpected actor clock override")
         if smoke!="bear":
-            require(leave["draw"]-enter["draw"]==(146 if redirected else 80),"Unexpected horse attack duration")
+            require(leave["draw"]-baseline==(146 if redirected else 80),"Unexpected horse attack duration")
     if smoke=="horse" and actor==trace["actors"][0]:
         stops = [s for s in signals if s["kind"]=="tracepoint"]
         require(sorted((s["key"],s["name"]) for s in stops)==[(0,"HitFrame"),(1,"IsAttacking"),(2,"Attack2")],
@@ -453,7 +464,7 @@ def analyze(data,actor,frames,signals,smoke):
         threshold = trigger["time"]+(receipt["duration"] if trigger["relative"] else 0)
         require(-.00001<=receipt["local"]-threshold<=1/60+.00001,"Wrong receipt time")
     return dict(actor=actor,graph=frames[0]["graph"],path=file["path"],template=clip["template"],
-                clone=clip["clone"],binding=clip["value"],edges=resolved)
+                clone=clip["clone"],binding=clip["value"],edges=resolved,baseline=baseline)
 
 
 def private_report(data):
@@ -507,10 +518,13 @@ def report(data,smoke):
         return verify_course(data)
     if smoke in ISOLATED:
         from graph_lifetime import isolated_report
-        results = isolated_report(data,smoke!="stage")
-        if smoke=="sync":
-            from graph_sync import verify_sync
-            verify_sync(data,results)
+        results = isolated_report(data,smoke!="stage",stock_input=smoke=="blend")
+        if smoke!="stage":
+            from graph_sync import check_attack_onset, verify_sync
+            transfer = smoke in ("sync","blend")
+            check_attack_onset(trace,results,transfer=transfer)
+            if transfer:
+                verify_sync(data,results)
         return results
     if smoke in LIFETIME:
         from graph_lifetime import report as lifetime_report
