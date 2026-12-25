@@ -191,6 +191,10 @@ After confirming the target sampled the current revision, click **Save shared HK
 
 **Roll back saved HKX** restores the previous disk state during this session. The actor can still show the local preview. Turn off **Preview actor** to compare, then restart.
 
+![After restart both horses read the edited height of 110.554 from the shared file](../screenshots/creature-guide/shared.png)
+
+After restarting with the edit saved, both horses read **110.554**. **Original** means the clip Skyrim loaded at launch, which now includes the shared change.
+
 ## 9 · Restore files and troubleshoot
 
 **Save** writes loose files under the game’s `Data\meshes` directory. The original archive is never repacked. A mod manager may route the writes to an enabled mod or its output folder.

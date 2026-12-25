@@ -21,6 +21,7 @@ img { display: block; width: 100%; max-height: 102mm; object-fit: contain; margi
 img[src*="picker"] { width: 85%; }
 img[src*="actors"] { max-height: 48mm; }
 img[src*="live.png"] { max-height: 88mm; }
+img[src*="shared.png"] { max-height: 37mm; }
 img[src*="travel"], img[src*="motion"] { max-height: 75mm; }
 img[src*="sets"] { max-height: 115mm; }
 blockquote { padding: .6em 1em; margin: .85em 0; background: #e7f5f2; border-left: 3pt solid #14766d; break-inside: avoid; }

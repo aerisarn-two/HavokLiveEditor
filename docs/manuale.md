@@ -144,6 +144,10 @@ Dopo aver visto la nuova revisione sul bersaglio, scegli **Save shared HKX**. Vi
 
 **Roll back saved HKX** ripristina il file su disco nella stessa sessione. Disattiva **Preview actor** per togliere anche l’anteprima locale e riavvia.
 
+![Dopo il riavvio entrambi i cavalli leggono il valore modificato dal file condiviso](../screenshots/creature-guide/shared.png)
+
+Dopo il riavvio con la modifica salvata, entrambi i cavalli mostrano **110,554**. **Original** indica la clip caricata da Skyrim, che ora comprende la modifica condivisa.
+
 ## 9 · Ripristino e problemi comuni
 
 I salvataggi producono file sciolti in `Data\meshes`. L’editor legge `Skyrim - Animations.bsa` e i file sciolti visibili nel profilo. Se un altro archivio fornisce la versione vincente, rendila disponibile come file sciolto prima di intervenire. Usa un profilo di prova scrivibile e verifica la cartella **Overwrite** di MO2 o la destinazione del deploy.

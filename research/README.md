@@ -46,6 +46,13 @@ After F8, both had the original 103.554 (scene 103.389) at the same clock
 on draw 470. The uninstrumented local Release build at `1aa47dd` was
 `44a83129470f472f606b930b20b5dba486f85753ce0248ea9369c33d8532d55d`.
 
+Cold check: copied the exact saved override into a fresh disposable Data
+directory at the same path. At draw 138 both FF000807 and FF000812 read
+[110.554 at 0.667 s](../screenshots/creature-guide/shared.png) with no
+preview revision; both scene nodes were at 110.389. Opening tools again and
+restoring the latest save returned state 5 and removed the loose override.
+The installed game directory was not a writer destination.
+
 ## Standalone SKSE inspector
 
 2026-12-25, Steam 1.7.104.0, SKSE 2.3.1 Debug under WineDbg, Address Library

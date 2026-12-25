@@ -6,9 +6,10 @@
 DLL with NativeAOT. Start with F10, select an actor, then F6 to open its tools.
 Switching tools retires the previous capture after callbacks and file work finish.
 The [archive check](research/README.md#in-process-editor) covers each writer and
-reverse restore. A disposable game verified live spline export, switching from
-Live HKX to AnimationData and reopening after End. Next: verify two-actor
-isolation and disk reload, then test load-game invalidation on native Windows.
+reverse restore. A disposable game verified live spline export, two-actor
+isolation, F8 undo, switching from Live HKX to AnimationData, reopening after
+End, cold loading of the shared file and journal restore. Next: test
+load-game invalidation during a preview on a native Windows profile.
 
 **Primary goal: fine-tune creature projects in a running Skyrim session.**
 Select an actor to identify its project, see which movement source
