@@ -241,6 +241,8 @@ dai propri valori. Per altre modifiche ai simboli occorre una nuova baseline.
 Per i duelli IA il banco privato può [eseguire una prova fra gli scambi](graph-debugger.md#run-a-sandbox-exercise-between-swaps)
 con un avversario distinto dal controllo. Attendi la fine dello scontro e il
 ritorno a riposo del soggetto. Il comando standard ripete un evento sulla coppia.
+In una sessione aperta puoi provare un'altra modifica dopo il ripristino.
+Concludi sulla baseline ed esporta i sorgenti scelti dopo la verifica della traccia.
 
 ### Aggiungere un’azione sul cavallo originale
 

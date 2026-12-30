@@ -289,6 +289,8 @@ own values. Other symbol changes still require a separate baseline.
 For AI encounters a private lab can [run an exercise between swaps](graph-debugger.md#run-a-sandbox-exercise-between-swaps)
 with a separate opponent. Wait for combat to end and the subject to settle
 before switching. The ordinary paired command still plays one named input.
+An open series accepts another edit after a restored trial. Finish on the
+baseline and export the selected source assets after checking the trace.
 
 ### Add a reusable action on a stock horse
 

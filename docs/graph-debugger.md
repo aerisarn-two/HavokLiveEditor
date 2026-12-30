@@ -137,6 +137,13 @@ on the baseline. The controller can append `opponents` to the roster after
 the pair. Each new exercise runs after installation or restoration. The
 manager still rejects combat, movement, active transitions or a non-rest pose.
 
+For an open series, use the configured round count as a ceiling. Make the
+decision after the baseline exercise or a restored replay. Keep the game
+responsive while the driver inspects the results. Publish another compatible
+manifest and return `complete`, or return `finish` to close the series. `finish` on
+a private generation fails. Record the actual published count in the trace.
+Export only the verified input bytes; the private names belong to the session.
+
 Use `live_graph.verify_pair` on the trace before evaluating the exercise.
 Supply only independently logged subject setup draws as `resets`. A reset
 never excuses a control displacement. Check the actual AI target, impacts,
