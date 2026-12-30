@@ -20,8 +20,8 @@ namespace calibration {
         static_assert(N>0);
     public:
         using Values=std::array<float,N>;
-        LiveInputs(std::uint32_t actor,std::uint32_t graph,std::array<Input,N> inputs):
-            subject(actor),generation(graph),spec(inputs) {}
+        LiveInputs(std::uint32_t actor,std::uint32_t graph,std::array<Input,N> inputs,std::size_t count=N):
+            subject(actor),generation(graph),spec(inputs),length(count) {}
 
         const Values& current() const { return last; }
         const Values& initial() const { return baseline; }
@@ -33,8 +33,9 @@ namespace calibration {
                     bool eligible,Read read,Write write,Policy policy) {
             if(failed || !actor || !graph || actor!=subject || graph!=generation ||
                (started && draw<=previous)) return fail(Update::stale);
+            if(!length || length>N) return fail(Update::invalid);
             Values actual{};
-            for(std::size_t i=0;i<N;++i) {
+            for(std::size_t i=0;i<length;++i) {
                 const auto& s=spec[i];
                 if(!started) {
                     if(!s.name || !*s.name || !std::isfinite(s.low) || !std::isfinite(s.high) ||
@@ -50,13 +51,13 @@ namespace calibration {
             previous=draw;
             if(!eligible) return Update::ok;
             Values target=policy(current());
-            for(std::size_t i=0;i<N;++i) {
+            for(std::size_t i=0;i<length;++i) {
                 const auto& s=spec[i];
                 if(!(s.low<=target[i] && target[i]<=s.high)) return fail(Update::invalid);
                 if(std::abs(target[i]-actual[i])>s.step)
                     target[i]=actual[i]+std::copysign(s.step,target[i]-actual[i]);
             }
-            for(std::size_t i=0;i<N;++i) {
+            for(std::size_t i=0;i<length;++i) {
                 if(target[i]==actual[i]) continue;
                 float value{};
                 if(write(spec[i].name,target[i]) && read(spec[i].name,value) && value==target[i]) continue;
@@ -77,6 +78,7 @@ namespace calibration {
         Update fail(Update why) { failed=true; return why; }
         const std::uint32_t subject,generation;
         const std::array<Input,N> spec;
+        const std::size_t length;
         std::uint32_t previous{};
         bool started{},failed{};
         Values baseline{},last{};

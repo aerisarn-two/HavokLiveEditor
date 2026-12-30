@@ -133,6 +133,67 @@ This is a fixture API. The exercise supplies the sensor and decides which
 inputs are meaningful for gait, turning, swimming, recovery, idles or
 attacks. Structural changes still use a quiescent manager swap.
 
+### Exposing graph constants for a live exercise
+
+Use the research Replay build with a **single owned behavior HKX**. Choose
+up to 32 targets before launching the private lab. Example `profile.json`
+(replace the hash and node names with those from the source graph):
+
+```json
+{
+  "sourceSha256": "lowercase SHA-256 of the original behavior",
+  "inputs": [
+    {"name":"hleTuneBrake","member":"literal","node":"Cadence","assignment":"stride","index":1,
+     "initial":0.25,"low":0.1,"high":0.35,"step":0.025},
+    {"name":"hleTunePivot","member":"duration","node":"BrakeToPivot",
+     "initial":0.45,"low":0.28,"high":0.6,"step":0.04},
+    {"name":"hleTuneLayer","member":"weight","node":"Layers","index":1,
+     "initial":1,"low":0.1,"high":1,"step":0.1}
+  ]
+}
+```
+
+`literal` selects a zero-based numeric token of a variable assignment in
+an enabled evaluate-expression modifier. In `stride = clamp(stride, -0.25, 1)`
+the brake token is **0**, not 1; in `stride = clamp(stride+0.12, -0.25, 1)`
+it is 1. Signs remain operators. `duration` is positive seconds on a named
+blending transition effect (all edges sharing it). `weight` selects the
+zero-based child of a direct blender, range 0..1. No parametric axes,
+shared children, already-bound members or behavior references. Use distinct
+names beginning with `hleTune` and an uppercase letter.
+
+```bash
+dotnet "$REPLAY" . --tune-graph original.hkx profile.json preview.hkx preview
+dotnet "$REPLAY" . --tune-graph original.hkx chosen.json candidate.hkx bake
+```
+
+Both commands require a new destination. Preview inserts REAL variables
+at the original values and prints a JSON receipt. To integrate the preview
+command into an exercise, call `research/tuning.py:prepare` **instead** of
+running it by hand. Stage `trace/preview.hkx` in the private sandbox, check
+the receipt hash, then:
+
+1. Load `game/hle-tuning.txt` once with `native/tuning_profile.h:TuningProfile`
+   and the subject, control and graph generation. Verify both managers and
+   active graphs every draw. Pass an actor-aware reader, A-only writer and
+   sensor eligibility to `tick`; discard the series on false. Append paired
+   readbacks with `append` at nine significant digits.
+2. Verify the session marker. Pass the latest A values and e.g.
+   `["hleTuneBrake=.21"]` to `targets`. `enqueue` writes a numbered file
+   atomically. The adapter dispatches `tune` with the remaining stream to
+   `set`, or calls `freeze` / `reset`. Log the accepted serial. A target
+   ramps over eligible draws; wait for stable readback before another edit.
+3. Use `contacts` on a contiguous fixed interval **after** the ramp. Pass
+   absolute draws, world tips `[N,feet,3]`, ground clearances `[N,feet]`,
+   root translations `[N,3]` and rotations `[N,3,3]`. Compare loaded slip,
+   support, local steps and root displacement on matching actions. Verify
+   timing on the actual transition; readback alone is insufficient.
+4. `snapshot(receipt, paired_rows, Path("chosen.json"))` exports held values
+   from `[A0,B0,A1,B1,...]` rows with unchanged controls. Bake from the
+   original HKX to write ordinary constants without preview bindings.
+   Transfer the same values to the generator if it owns the source. Cold
+   qualification uses the resulting production assets, never the preview.
+
 `research/live_graph.py` is the development **sandbox** launcher (AE 1.7.104).
 Build with `bash HavokLiveEditor/build.sh` when the shared build is free.
 From the workspace, run the stock horse trial with an empty data directory:

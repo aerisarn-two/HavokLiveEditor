@@ -17,10 +17,22 @@ if (args.Length < 2)
             "| --set-test-patch <source> <omit|split|hands|paired|moving> | --idle-template <source> <output> " +
             "| --hkx-pose <source> <output> | --reload-index <project> | --reload-inventory | --graph-index <actor root> " +
             "| --graph-project <project HKX> [additional BSAs in load order ...] | --graph-actor <FormKey> [plugins ...] | --graph-fixture [isolated|branch|branch-private] " +
-            "| --paired-layout <animation> <driver rig> <partner rig> | --graph-reference <root|child> [isolated]");
+            "| --paired-layout <animation> <driver rig> <partner rig> | --graph-reference <root|child> [isolated] " +
+            "| --tune-graph <behavior> <profile.json> <new.hkx> <preview|bake>");
     return 2;
 }
 
+if (args is [_, "--tune-graph", var sourceGraph, var tuneProfile, var targetGraph, "preview" or "bake"])
+{
+    try {
+        GraphTuning.Export(sourceGraph,tuneProfile,targetGraph,args[5]=="preview");
+        return 0;
+    } catch(Exception error) when(error is InvalidDataException or IOException or JsonException
+                                  or InvalidOperationException or ArgumentException or FormatException) {
+        Console.Error.WriteLine("Graph tuning: "+error.Message);
+        return 2;
+    }
+}
 if (args is [_, "--live-graph", var projectFile, var characterFile, var behaviorFile, var destination,
              var revisionStem, var clipName, var playback])
 {
