@@ -1276,12 +1276,17 @@ void liveUpdate(uint32_t peer,LiveExercise exercise)
             if (exercise) {
                 const auto status=exercise(!live.exercising,subject,peer,a,b,active ? live.revision+1 : 1);
                 if (status==Exercise::failed) return fail("Live exercise rejected");
+                if (status==Exercise::finish && active) return fail("Restore before finishing");
                 live.exercising=status==Exercise::running;
                 if (live.exercising) {
                     live.deadline=tick+180;
                     return;
                 }
                 live.next=tick+5;
+                if (status==Exercise::finish) {
+                    live.phase=Live::done;
+                    return;
+                }
             } else {
                 animation::replay(subject,live.input.c_str());
                 animation::replay(peer,live.input.c_str());

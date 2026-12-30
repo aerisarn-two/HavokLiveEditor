@@ -64,7 +64,8 @@ namespace graphtrace {
     // Sandbox exercises run on the game task queue, not the render thread.
     // Return running until teardown completes. Manager replacement still
     // independently checks the original resting signature and controller.
-    enum class Exercise { running, complete, failed };
+    // finish closes an open series only on the baseline, after rollback.
+    enum class Exercise { running, complete, failed, finish };
     using LiveExercise=Exercise (*)(bool start,uint32_t subject,uint32_t peer,
                                     uint32_t generation,uint32_t peerGeneration,uint32_t owner);
     void liveUpdate(uint32_t peer,LiveExercise exercise=nullptr);
