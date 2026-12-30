@@ -25,6 +25,7 @@ from preview import (CAPACITY, CONTACT, EVENT, EVENTS, GAME, GRAPH, GRAPH_FRAME,
                      GRAPH_STRIDE, MARKER, MOTION, OUT, POSE, REPLAY, RIGS, STRIDE, SUPPORT,
                      SUPPORTS, TRIAL)
 from speed_write import target
+from slot import host_path
 from verify import EXE, require
 
 
@@ -542,7 +543,7 @@ def main():
     if os.environ.get("SKYRIM_RUNTIME_LOCKED")!="1":
         os.execv("./skyrim-session.sh",["./skyrim-session.sh",sys.executable,*sys.argv])
     work=Path(tempfile.mkdtemp(prefix="live-graph-",dir=OUT))
-    print(work,flush=True)
+    print(host_path(work),flush=True)
     animation=AnimationWriter(opt.data,work/"history",opt.project)
     graph=Live(animation,opt,work)
     args=argparse.Namespace(project=opt.project,creatures=None,curve_smoke=False,gallery=False,smoke=False,
