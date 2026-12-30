@@ -64,7 +64,10 @@ of the horse command below with:
 Keep the outer command in the foreground. An unnamed session takes the
 exclusive workspace lock. Named sessions share that lock and have an
 exclusive per-name lock. `--try` returns 75 if busy; a nested invocation
-cannot change slots. Follow the workspace limit on active games.
+cannot change slots. [Two simultaneous games](../research/README.md#named-linux-labs-on-17104)
+were verified with a graph swap exercise in one and a direct input loop
+in the other. Keep each subject and its control in the same game. Compare
+animation steps across runs; measure real-time frame pacing in isolation.
 
 The companion scripts `skyrim-session.sh`, `native-env.sh` and `debug-skse.sh`
 live at the workspace root. They set up the locks, preserve the slot's
@@ -220,11 +223,11 @@ without a fixture continues to use the paired input and `verify`.
 Use the development launcher to place a controlled pair, retain a capture
 for offline analysis or run the automated checks below.
 
-From `~/Dev/skyrim`, run one session at a time:
+From `~/Dev/skyrim`, run the interactive inspector exclusively:
 
 ```bash
 bash HavokLiveEditor/build.sh
-python3 HavokLiveEditor/research/actors.py --project HorseProject --inspect-graph
+./skyrim-session.sh python3 HavokLiveEditor/research/actors.py --project HorseProject --inspect-graph
 ```
 
 The launcher opens the Actors inspector on the first of two test creatures

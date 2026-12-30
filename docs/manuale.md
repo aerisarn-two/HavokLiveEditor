@@ -246,6 +246,8 @@ Su Linux usa `./skyrim-session.sh --slot lab-a …` per un
 [ambiente Wine privato](graph-debugger.md#named-linux-labs). Gli archivi
 del gioco sono condivisi in sola lettura. Per i comandi dall'esterno
 usa il percorso della traccia stampato all'avvio.
+Puoi tarare due creature contemporaneamente con `lab-a` e `lab-b`.
+Per giudicare la fluidità in tempo reale usa una partita esclusiva.
 
 Per i duelli IA il banco privato può [eseguire una prova fra gli scambi](graph-debugger.md#run-a-sandbox-exercise-between-swaps)
 con un avversario distinto dal controllo. Attendi la fine dello scontro e il

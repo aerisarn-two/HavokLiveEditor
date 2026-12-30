@@ -23,7 +23,31 @@ Two **sequential** game runs, both stopped at `SKSE64_Initialize` in
   graph frames. Host status at 185, bounded REAL .280→.290 at 224 on
   FF000801 G17, FF00080C G18 unchanged. Seven damage contacts with fixed
   values. `abort` from the host after return to rest. No dropped graph
-  frames in either run. No simultaneous gameplay or frame pacing claim.
+  frames in either isolated run.
+
+**Simultaneous gameplay**, same PE, DLLs and Replay. Host evidence in
+`build/slots/parallel-c7asvv0l/`: `runs.json` records both commands and
+trace paths, `events.jsonl` the process identities and controller replies,
+`draws.jsonl` the two mappings on one monotonic clock. WineDbg stopped
+at `skse64.cpp:173` in both games. Distinct host PIDs 3639192 and 3639129,
+PID namespaces, prefixes and mapping inodes. From 28.9529 to 62.7870 s,
+160 paired observations with both draw counters advancing and neither
+trial done. A synchronous host command left a 2.0845 s sampling gap;
+the games advanced 60 and 51 draws across it.
+
+- `lab-a/live-graph-3b3sgaml`: draws 43→1031 in common. Attack2 steps
+  34/30/34/40/34, control always 34, both revisions restored. Offline
+  verification reproduced the single-game result.
+- `lab-b/live-arena-dctrja4e`: draws 1→755 in common, including 28.00 s
+  of combat and two confirmed contacts. The host command changed one REAL
+  at draw 224 during the other game's first revision (draws 313–319).
+  G17 subject and G18 control stayed distinct. Five contacts in total.
+  Over the first 1,000 combat draws, host sampling measured about 20.1
+  draws/s versus 20.8 alone; the workloads differ with AI decisions.
+
+2,060 and 2,600 graph frames, zero drops. Both drivers exited 0 and
+removed their temporary game directories and INIs. This checks concurrent
+tuning and graph timing, not a guaranteed wall-clock render rate.
 
 ## Direct inputs on 1.7.104
 
