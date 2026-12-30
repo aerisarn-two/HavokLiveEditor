@@ -272,6 +272,15 @@ In this example, X went from 71.5 to 71.2. After restart the dog still moved at 
 
 ![A private choice took the first horse to Attack1 on binding 0](../screenshots/creature-guide/graph-private.png)
 
+### Compare behavior files without restarting
+
+The [paired live laboratory](graph-debugger.md#live-creature-revisions) runs
+from the development launcher. Choose a resting clip or stable rest state,
+an input and a clip to measure. Each revision replaces A's graph at rest,
+replays the input on A and B, then restores A. Follow `live.jsonl` for
+measurements, including optional world markers. The F6 horse commands below
+are separate from this launcher.
+
 ### Add a reusable action on a stock horse
 
 Open **New Attack2 action**. Keep `HLE_Attack2` or copy a name and click **Paste name**. Use `HLE_` followed by letters, numbers or underscores, up to 56 characters total.

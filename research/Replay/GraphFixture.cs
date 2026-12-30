@@ -10,6 +10,52 @@ static class GraphFixture
     static byte[] Write(GraphEditor editor) =>
         Util.WriteHKX(editor.File.Root,HKXHeader.SkyrimSE());
 
+    // Keep the original rig, character slot order and cache identity. Only
+    // the three private files are serialized, always into empty staging.
+    public static void Isolate(string project,string character,string behavior,string folder,
+                               string stem,string clip,float rate)
+    {
+        if (!System.Text.RegularExpressions.Regex.IsMatch(stem,@"\Ahlelive[1-6]\z"))
+            throw new InvalidDataException("Invalid revision");
+        void Put(string name,byte[] bytes) {
+            using var output=new FileStream(Path.Combine(folder,name),FileMode.CreateNew);
+            output.Write(bytes);
+        }
+        var p=HavokFile.Load(project);
+        var c=HavokFile.Load(character);
+        var paths=p.All<hkbProjectStringData>().Single().m_characterFilenames;
+        if (paths.Count!=1) throw new InvalidDataException("Expected one character");
+        paths[0]=@"characters\"+stem+".hkx";
+        c.All<hkbCharacterStringData>().Single().m_behaviorFilename=@"behaviors\"+stem+"behavior.hkx";
+        var graph=Read(File.ReadAllBytes(behavior));
+        if (graph.Reachable().OfType<hkbBehaviorReferenceGenerator>().Any())
+            throw new InvalidDataException("Separate referenced owners require their own contract");
+        var root=graph.Graph.m_rootGenerator!;
+        var original=root.m_name;
+        var before=Write(graph);
+        root.m_name=stem+"Root";
+        var generator=graph.Reachable().OfType<hkbClipGenerator>().Single(x=>x.m_name==clip);
+        float speed=generator.m_playbackSpeed;
+        if (rate!=0) {
+            if (!float.IsFinite(rate) || rate<.5f || rate>2f ||
+                generator.m_variableBindingSet?.m_bindings.Any(b=>b.m_memberPath=="playbackSpeed")==true)
+                throw new InvalidDataException("Expected unbound playback in [0.5,2]");
+            generator.m_playbackSpeed=rate;
+        }
+        var bytes=Write(graph);
+        var check=Read(bytes);
+        var read=check.Reachable().OfType<hkbClipGenerator>().Single(x=>x.m_name==clip);
+        if (read.m_playbackSpeed!=generator.m_playbackSpeed || check.Graph.m_rootGenerator!.m_name!=root.m_name)
+            throw new InvalidDataException("Private revision readback failed");
+        read.m_playbackSpeed=speed;
+        check.Graph.m_rootGenerator.m_name=original;
+        if (!Write(check).SequenceEqual(before)) throw new InvalidDataException("Unexpected HKX changes");
+        Put(stem+"project.hkx",Util.WriteHKX(p.Root,HKXHeader.SkyrimSE()));
+        Put(stem+".hkx",Util.WriteHKX(c.Root,HKXHeader.SkyrimSE()));
+        Put(stem+"behavior.hkx",bytes);
+        Console.WriteLine(generator.m_playbackSpeed.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
     public static byte[] Reference(byte[] bytes, bool child, bool isolated, string? action=null)
     {
         const string path = @"Behaviors\HLEProbe.hkx";

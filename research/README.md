@@ -1,5 +1,50 @@
 # Runtime evidence — 1.7.104.0 Steam x64
 
+## Live creature revisions on 1.7.104
+
+2026-12-30. [Launcher and contract](../docs/graph-debugger.md#live-creature-revisions).
+Same unpacked PE `30af638e`, 494 IDs, 76 RTTI tables, 104 slots.
+`build/havok-live/live-lab/` private DLL `438e6308a95a70f93a84dc5c2308cd8166a09bf22f07978267a71d73b81c4eb3`,
+Replay `35501db9`, HKSK `d6c6a7cf`, index Replay `fe4e8a20`. No new RVAs.
+Live commands use mode 20 of HLEJ. Append the private source index during
+capture rotation; keep old indices valid. Stage via the original 32893
+hook and validate `numStaticNodes` against indexed nodes minus the graph.
+Each revision has distinct project, character, behavior and root names;
+the wrapper keeps the original gameplay project. No variable migration.
+
+* `live-graph-oqeu0ymj`: the first rest predicate rejected `Idle` because
+  `SurveyRestX/Y` were also active on slot 0. Match the complete resting
+  signature observed on both actors. `live-graph-j684ze6u`, DLL `99cbabf9`:
+  five Bite playbacks per actor. A 1/.8/1/1.2/1, B all 1. `live-graph-du0tw2z8`
+  then loaded an existing behavior file and computed a second edit from the
+  original HitFrame receipt after restore.
+* `live-graph-f3zsfeu8`: Horse head and tail choices differed, so no change
+  was admitted. `live-graph-zzbq1thb`, DLL `5a6e6f90`, used the previously
+  proven `RootBehavior:0` contract and the same generic loader. Validated
+  discard 222, attach 248, restore 438. FF000801 Attack2 1/1.15/1,
+  HitFrame steps 34/30/34, FF000821 all 34; 1,247 frames and 927 signals.
+* `live-graph-7ay8bqqv`: wrapper bone table did not resolve all markers.
+  Read the bound scene model by exact name. `live-graph-2dpa8pf_` then
+  showed a world snap near 980 units on both actors in the final action
+  despite correct clocks. Rejected by the new continuity check. Spawn on
+  the QASmoke course strip; skip the draw-12 camera-relative relocation.
+* `live-graph-ggihn981/trace.json`, final DLL, `FellrunnerProject` foot81
+  `c7bb06ba`, 289 static nodes, 109 words. FF000801 G17/19/20/21/22,
+  discard/attach/restore at 176/201/351 and 507/531/681; four retirements.
+  FF00080C stayed on G18. First input file `1b04720d` → `7240ff8d`;
+  second, measured G20 at step 29 and computed .84058 for `hit:35`
+  → `588f0f4b`. Ten `attackStart_FRBite` #51 → state 6 → binding 14 →
+  HitFrame → attackStop. A 29/25/29/35/29 steps, B all 29. At 60 Hz:
+  833 draws, 1,658 graph frames, 430 signals, zero drops, 1,652 poses
+  with eight direct markers. Six terminal poses unavailable by design.
+  Head excursion 29.856–30.108 units on A, toes ≤.951. No damage or ground
+  claim from these commanded attacks. WineDbg ended at +8f8de0.
+
+Replay the eight control and corruption checks with
+`HLE_LIVE_TRACE=build/havok-live/live-graph-ggihn981/trace.json python3 -B -m unittest discover -s HavokLiveEditor/research -p test_live_graph.py`.
+The 88 existing graph tests passed. Next: recover idle after an autonomous
+duel and include the final contact grid between successive revisions.
+
 Run commands from `~/Dev/skyrim`. Use the unpacked executable specified in
 the workspace's `AGENTS.md`; stop if absent. No cross-version address assumptions.
 The 1.6.1170 notes in HKSK describe candidate behavior, not verified addresses here.

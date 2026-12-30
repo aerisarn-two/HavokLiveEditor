@@ -21,6 +21,13 @@ if (args.Length < 2)
     return 2;
 }
 
+if (args is [_, "--live-graph", var projectFile, var characterFile, var behaviorFile, var destination,
+             var revisionStem, var clipName, var playback])
+{
+    GraphFixture.Isolate(projectFile,characterFile,behaviorFile,destination,revisionStem,clipName,
+                         float.Parse(playback,System.Globalization.CultureInfo.InvariantCulture));
+    return 0;
+}
 if (args is [_, "--graph-actor", var actorKey, ..])
 {
     Projects.GraphActor(args[0],actorKey,args[3..]);

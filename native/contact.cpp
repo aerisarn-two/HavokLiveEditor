@@ -2,6 +2,7 @@
 #include <RE/A/AIProcess.h>
 #include <RE/A/Actor.h>
 #include <RE/B/BSAnimationGraphEvent.h>
+#include <RE/B/BSFadeNode.h>
 #include <RE/B/BShkbAnimationGraph.h>
 #include <RE/H/HighProcessData.h>
 #include <RE/H/hkbFootIkDriver.h>
@@ -129,6 +130,20 @@ namespace {
 
     void supports(const RE::BShkbAnimationGraph& wrapper, const Rig& rig, Support& result, Pose& pose)
     {
+        if (capture->mode==7 && capture->key==2436) {
+            // The linked bone table can alias distal nodes to NPC Root.
+            // Resolve on this generation's bound model, never a cached node.
+            if (!wrapper.rootNode) return;
+            for (unsigned i=0;i<size(rig.markers);++i) {
+                const auto& m=rig.markers[i];
+                if (!*m.name || m.name[63]) break;
+                auto n=wrapper.rootNode->GetObjectByName(RE::BSFixedString(m.name));
+                if (!n || !n->name.c_str() || strcmp(n->name.c_str(),m.name)) continue;
+                memcpy(result.xyz[i],&n->world.translate,sizeof(result.xyz[i]));
+                result.direct|=1u<<i;
+            }
+            return;
+        }
         const auto& nodes = wrapper.boneNodes;
         if (!nodes.data() || nodes.size() > 1024 || nodes.size() > nodes.capacity()) return;
         for (const auto& entry : nodes) {
@@ -226,14 +241,15 @@ void observeActor(const RE::BShkbAnimationGraph& wrapper, uint32_t slot, uint32_
     if (!capture || (capture->mode != 4 && capture->mode != 7) || disabled || atomic_ref(*completed).load() != 1 ||
         atomic_ref(capture->done).load() || !graph || graph > size(tracks) ||
         !strcmp(wrapper.projectName.c_str(), "FirstPerson")) return;
-    const auto rig = survey && capture->key == 2435 ? rigFor(wrapper) : nullptr;
+    const auto rig = survey && (capture->key==2435 || (capture->mode==7 && capture->key==2436))
+        ? rigFor(wrapper) : nullptr;
     if (capture->mode==4 && capture->key==2435 && !rig) return;
     if (capture->mode == 7 && capture->key != 2436 && !rig &&
         (capture->key != 2434 || strcmp(wrapper.projectName.c_str(), "HorseProject"))) return;
     auto& track = tracks[graph-1];
     const auto form = wrapper.holder->GetFormID();
     const auto previous = track.latest.exchange(UINT32_MAX);
-    if (capture->key != 2436 && previous != UINT32_MAX && track.form == form && step == track.step + 1) {
+    if ((capture->key!=2436 || rig) && previous!=UINT32_MAX && track.form==form && step==track.step+1) {
         auto& pose = capture->poses[previous];
         if (rig) supports(wrapper, *rig, survey->frames[previous],pose);
         else bones(wrapper, pose);

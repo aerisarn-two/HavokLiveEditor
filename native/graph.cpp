@@ -13,6 +13,7 @@
 #include <RE/H/hkbStateMachine.h>
 #include <RE/H/hkbGeneratorOutput.h>
 #include <fstream>
+#include <future>
 #include <imgui.h>
 #include "animation.h"
 #include "graph.h"
@@ -107,6 +108,18 @@ namespace {
     };
     vector<File> files(1);
     vector<Source> sources(1);
+    // Sandbox-only. Append a fresh owner for each revision; recorded source
+    // indices and old generations must remain valid until the trace closes.
+    struct Live {
+        string project,rest,input,path;
+        unsigned rounds{},span{},revision{},next{},deadline{},generation{},peerGeneration{};
+        int binding=-1;
+        bool sync{},byState{};
+        using Pose=vector<tuple<unsigned,string,int>>;
+        Pose quiet;
+        enum Phase { baseline, waiting, discard, install, play, restore, replay, done, failed };
+        atomic<Phase> phase{baseline};
+    } live;
     atomic_uintptr_t addresses[16384];
 
     template<class T> T field(const void* p,size_t offset=0)
@@ -116,7 +129,7 @@ namespace {
         return t;
     }
 
-    bool load(const char* manifest="hle-graph.bin")
+    bool load(const char* manifest="hle-graph.bin",vector<File>& index=files,vector<Source>& nodes=sources)
     {
         ifstream input(desktop::file(manifest),ios::binary);
         auto number = [&] {
@@ -137,7 +150,7 @@ namespace {
         const auto n=count();
         if (!n || n>128) return false;
         for (int i=0;i<n;++i) {
-            auto& f=files.emplace_back();
+            auto& f=index.emplace_back();
             f.path=text();
             f.root=text();
             for (int j=count();j>0;--j) f.events.push_back(text());
@@ -147,9 +160,9 @@ namespace {
             }
             for (int j=count();j>0;--j) {
                 const int offset=number(),delta=number();
-                if (!f.offsets.emplace(delta,unsigned(sources.size())).second) return false;
-                auto& s=sources.emplace_back();
-                s.file=unsigned(files.size()-1);
+                if (!f.offsets.emplace(delta,unsigned(nodes.size())).second) return false;
+                auto& s=nodes.emplace_back();
+                s.file=unsigned(index.size()-1);
                 s.offset=offset;
                 s.name=text();
                 s.type=text();
@@ -162,6 +175,37 @@ namespace {
             if (!input || f.path.empty() || f.root.empty()) return false;
         }
         return input.peek()==EOF;
+    }
+
+    bool liveLayout(const File& file,const vector<Source>& nodes)
+    {
+        if (file.offsets.size()<2 || file.events!=files[1].events || file.vars!=files[1].vars ||
+            file.types!=files[1].types || file.vars.size()>256) return false;
+        unsigned quiet=0;
+        for (auto& [delta,id]:file.offsets) {
+            const auto& node=nodes[id];
+            if (node.type=="hkbBehaviorReferenceGenerator") return false;
+            if (node.name==live.rest && node.type==(live.byState ? "hkbStateMachine" : "hkbClipGenerator")) {
+                if (live.byState && ranges::count_if(node.states,[](auto& s){return s.first==live.binding;})!=1)
+                    return false;
+                ++quiet;
+            }
+        }
+        return quiet==1;
+    }
+
+    bool liveConfig()
+    {
+        ifstream input("hle-live.txt");
+        if (files.size()!=2 || !getline(input,live.project) || !getline(input,live.rest) ||
+            !getline(input,live.input) || !(input>>live.binding>>live.rounds>>live.span>>live.byState)) return false;
+        auto& f=files[1];
+        live.sync=ranges::find(f.vars,"bIsSynced")!=f.vars.end();
+        return live.project.starts_with("actors\\") && live.project.ends_with(".hkx") &&
+            live.project.find_first_of(":/")==string::npos && live.project.find("..")==string::npos &&
+            live.project.size()<180 && !live.rest.empty() && live.binding>=0 && live.rounds>=1 && live.rounds<=6 &&
+            live.span>=60 && live.span<=400 && ranges::count(f.events,live.input)==1 &&
+            ranges::count(f.vars,"Speed")==1 && liveLayout(f,sources);
     }
 
     unsigned token(const void* p)
@@ -282,6 +326,7 @@ namespace {
         const auto old=stage.old;
         const auto g=wrapper->behaviorGraph, previous=old->behaviorGraph;
         const auto count=[](unsigned file) {
+            if (capture->smoke==liveGraph) return int(files[file].offsets.size())-1; // exclude hkbBehaviorGraph
             if (desktop::bundled() && file==2) return int(privateNodes);
             if (file==2 && capture->smoke==referenceGraph) return 182;
             return capture->smoke==branchGraph && file==2 ? 179 : 177;
@@ -290,7 +335,7 @@ namespace {
             wrapper->characterInstance.behaviorGraph.get()!=g || !wrapper->projectDBData ||
             wrapper->projectDBData==old->projectDBData || field<int>(wrapper->projectDBData,0x168)!=4 ||
             g->rootGenerator.get()==previous->rootGenerator.get() || g->data.get()==previous->data.get() ||
-            g->numStaticNodes!=count(stage.expected) || previous->numStaticNodes!=count(3-stage.expected)) return false;
+            g->numStaticNodes!=count(stage.expected) || previous->numStaticNodes!=count(owner(previous))) return false;
         for (auto offset:{0xb8,0xc8})
             if (!field<uintptr_t>(g,offset) || field<uintptr_t>(g,offset)==field<uintptr_t>(previous,offset)) return false;
         const auto& file=files[stage.expected];
@@ -503,8 +548,10 @@ namespace {
 
 bool install(Capture& data,uint32_t& counter,bool dormant)
 {
-    if (data.smoke>brakeGraph || data.clock || data.count || data.dropped || (!dormant && !load())) return false;
-    if (data.smoke>=lifetime && strcmp(animation::editor.project,"HorseProject")) return false;
+    if (data.smoke>liveGraph || data.clock || data.count || data.dropped || (!dormant && !load())) return false;
+    if (data.smoke==liveGraph) {
+        if (dormant || desktop::bundled() || !liveConfig()) return false;
+    } else if (data.smoke>=lifetime && strcmp(animation::editor.project,"HorseProject")) return false;
     capture=&data;
     draws=&counter;
     clockAvailable=!dormant && !strcmp(animation::editor.project,"HorseProject") &&
@@ -532,7 +579,7 @@ bool install(Capture& data,uint32_t& counter,bool dormant)
         if (field<uintptr_t>(reinterpret_cast<void*>(pairedTable),4*8)!=REL::ID(63048).address()) return false;
         build=reinterpret_cast<Build>(REL::ID(63585).address());
         const bool reference=data.smoke==referenceGraph;
-        if (!dormant && (files.size()!=(reference?4:3) || files[1].root!="HorseRootBehavior" || files[2].root!="HLE01RootBehavior" ||
+        if (!dormant && data.smoke!=liveGraph && (files.size()!=(reference?4:3) || files[1].root!="HorseRootBehavior" || files[2].root!="HLE01RootBehavior" ||
             files[1].events!=files[2].events || files[1].vars!=files[2].vars || files[1].types!=files[2].types)) return false;
         if (trampoline.free_size()<48 || *reinterpret_cast<const uint8_t*>(buildSite)!=0xe8 ||
             buildSite+5+field<int>(reinterpret_cast<void*>(buildSite),1)!=reinterpret_cast<uintptr_t>(build)) return false;
@@ -775,17 +822,41 @@ namespace {
         auto nodes=wrapper.behaviorGraph->activeNodes;
         if (!nodes || !nodes->data() || nodes->size()<1 || nodes->size()>128) return invalid;
         unsigned result=busy;
+        const bool generic=capture->smoke==liveGraph;
+        Live::Pose pose;
         for (auto& info:*nodes) {
             if (!info.nodeClone) return invalid;
             const auto table=field<uintptr_t>(info.nodeClone);
             if (table==tables[3]) result|=blending;
             if (table==pairedTable) result|=pairedNode;
-            if (table==tables[1] && info.nodeTemplate && info.nodeTemplate->name.data() &&
+            if (generic) {
+                if (table==tables[1] || table==tables[2]) {
+                    if (!info.nodeTemplate || !info.nodeTemplate->name.data()) return invalid;
+                    string name=info.nodeTemplate->name.data();
+                    if (table==tables[1]) {
+                        auto m=static_cast<Machine*>(info.nodeClone);
+                        if (m->activeTransitions.size()) result|=blending;
+                        if (name==files[owner(wrapper.behaviorGraph)].root) name=files[1].root;
+                        if (!live.byState || live.rest==name) pose.emplace_back(1,name,m->currentStateID);
+                        if (live.byState && live.rest==name && m->currentStateID==live.binding) result&=~busy;
+                    } else {
+                        int slot=static_cast<RE::hkbClipGenerator*>(info.nodeClone)->animationBindingIndex;
+                        if (!live.byState) {
+                            pose.emplace_back(2,name,slot);
+                            if (live.rest==name && slot==live.binding) result&=~busy;
+                        }
+                    }
+                }
+            } else if (table==tables[1] && info.nodeTemplate && info.nodeTemplate->name.data() &&
                 !strcmp(info.nodeTemplate->name.data(),"RootBehavior") &&
                 static_cast<Machine*>(info.nodeClone)->currentStateID==0) result&=~busy;
         }
-        bool synced;
-        if (!wrapper.GetGraphVariableBool(RE::BSFixedString("bIsSynced"),synced)) return invalid;
+        if (generic) {
+            ranges::sort(pose);
+            if (pose!=live.quiet) result|=busy;
+        }
+        bool synced=false;
+        if ((!generic || live.sync) && !wrapper.GetGraphVariableBool(RE::BSFixedString("bIsSynced"),synced)) return invalid;
         if (synced) result|=syncedFlag;
         if (actor.IsBeingRidden() || actor.IsOnMount()) result|=mountedActor;
         return result;
@@ -973,14 +1044,18 @@ Swap replaceManager(RE::Actor& actor,uint32_t draw,bool afterLoad,uint32_t& pend
     auto old=before->graphs[0].get();
     const auto restoreDraw=longTrial(capture->smoke) ? courseRestore : restoreAt;
     const bool restore=draw==restoreDraw;
+    const bool generic=capture->smoke==liveGraph;
+    const unsigned candidate=generic ? live.revision+1 : 2;
     if (!old || old->holder!=&actor || !old->rootNode || !old->projectName.c_str() ||
-        owner(old->behaviorGraph)!=(restore?2:1) ||
-        !old->behaviorGraph->isActive || strcmp(old->projectName.c_str(),"HorseProject")) return Swap::busy;
+        owner(old->behaviorGraph)!=(restore?candidate:1) ||
+        !old->behaviorGraph->isActive || strcmp(old->projectName.c_str(),generic ? animation::editor.project : "HorseProject")) return Swap::busy;
+    if (generic && (!motion::matches(live.generation,old->behaviorGraph) || actor.IsDead() ||
+        actor.IsInCombat() || actor.IsInKillMove() || actor.AsActorState()->IsSwimming())) return Swap::busy;
     if (desktop::bundled() && !restore && !motion::matches(previewGraph,old->behaviorGraph)) return Swap::unchanged;
     if (desktop::bundled() && restore && privateClone!=reinterpret_cast<uintptr_t>(old->behaviorGraph))
         return Swap::unchanged;
     if (blockers(actor,*old)) return Swap::busy;
-    if (longTrial(capture->smoke) || afterLoad || desktop::bundled()) {
+    if (generic || longTrial(capture->smoke) || afterLoad || desktop::bundled()) {
         float speed;
         if (!old->GetGraphVariableFloat(RE::BSFixedString("Speed"),speed) || speed!=0) return Swap::busy;
     }
@@ -998,8 +1073,9 @@ Swap replaceManager(RE::Actor& actor,uint32_t draw,bool afterLoad,uint32_t& pend
     struct Paths { uint64_t pad; Path* items; uint64_t capacity; uint32_t count,pad2; };
     static_assert(sizeof(Path)==0x118 && offsetof(Paths,count)==0x18);
     Path entry{{},restore?"Actors\\Horse\\HorseProject.hkx":"Actors\\Horse\\HLE01Project.hkx",0};
+    if (generic) entry.path=restore ? live.project.c_str() : live.path.c_str();
     Paths paths{0,&entry,1,1,0};
-    Stage stage{old,entry.path,restore?1u:2u,draw==discardAt,false};
+    Stage stage{old,entry.path,restore?1u:candidate,draw==discardAt,false};
     pending=0; // Only the preflight may retry, never a build or attachment.
     staging=&stage;
     auto create=reinterpret_cast<bool (*)(RE::IAnimationGraphManagerHolder*,Paths*)>(REL::ID(32893).address());
@@ -1021,6 +1097,7 @@ Swap replaceManager(RE::Actor& actor,uint32_t draw,bool afterLoad,uint32_t& pend
     Signal s{0,subject,drawID(),afterLoad?world:revision,owner(next->behaviorGraph),afterLoad?0u:token(next),int(draw),
              int(stage.validated),int(attached)};
     post(s,stage.reject?"Discard staged graph":restore?"Restore stock graph":"Install private graph");
+    if (generic && !stage.validated) return Swap::unknown;
     if (stage.validated && attached && s.owner==stage.expected) {
         if (desktop::bundled()) privateClone=restore ? 0 : reinterpret_cast<uintptr_t>(next->behaviorGraph);
         return Swap::attached;
@@ -1039,6 +1116,129 @@ void rebuild(RE::Actor& actor,uint32_t draw,bool afterLoad)
     } else if (!enabled || now<=draw || now>draw+idleWindow+1) return;
     replaceManager(actor,draw,afterLoad,pending);
 }
+
+#ifndef HLE_IN_PROCESS
+// One command at a time, addressed to the two spawned references. The
+// controller can author the next HKX from the previous measurement while
+// Skyrim keeps running. Each publication uses a never-before-linked path.
+void liveUpdate(uint32_t peer)
+{
+    const unsigned now=drawID();
+    if (!enabled || queued || now<48 || now<live.next || live.phase>=Live::done) return;
+    auto fail=[](const char* reason) {
+        Signal s{0,subject,drawID(),revision,0,0,int(live.phase.load())};
+        post(s,reason);
+        live.phase=Live::failed;
+    };
+    if (subject>>24!=0xff || peer>>24!=0xff || peer==subject) return fail("Missing pair");
+    if (live.phase==Live::waiting) {
+        struct Index { vector<File> files; vector<Source> nodes; };
+        static future<Index> reading;
+        const auto stem="hlelive"+to_string(live.revision+1);
+        const auto manifest=stem+".bin";
+        if (!reading.valid()) {
+            if (now%5 || !ifstream(manifest,ios::binary).good()) return;
+            reading=async(launch::async,[manifest] {
+                Index result;
+                if (!load(manifest.c_str(),result.files,result.nodes)) result.files.clear();
+                return result;
+            });
+            return;
+        }
+        if (reading.wait_for(chrono::seconds(0))!=future_status::ready || !desktop::CaptureGate::tryRotate()) return;
+        struct End { ~End() { desktop::CaptureGate::endRotation(); } } end;
+        auto index=reading.get();
+        if (index.files.size()!=1 || index.files[0].root!=stem+"Root" ||
+            !liveLayout(index.files[0],index.nodes) ||
+            ranges::any_of(files,[&](auto& f){return f.root==index.files[0].root;}))
+            return fail("Incompatible live index");
+        auto& file=index.files[0];
+        for (auto& [delta,id]:file.offsets) id+=unsigned(sources.size());
+        for (auto& n:index.nodes) {
+            n.file=unsigned(files.size());
+            sources.push_back(move(n));
+        }
+        files.push_back(move(file));
+        live.path=live.project.substr(0,live.project.rfind('\\')+1)+stem+"project.hkx";
+        ++live.revision;
+        live.phase=Live::discard;
+        live.deadline=now+180;
+    }
+    if (live.phase==Live::baseline && !live.deadline) live.deadline=now+180;
+    if (now>live.deadline) return fail("No quiescent generation");
+    queued=true;
+    SKSE::GetTaskInterface()->AddTask([peer,fail] {
+        struct Release { ~Release() { queued=false; } } release;
+        desktop::CaptureGate gate;
+        if (!gate || !enabled) return;
+        const unsigned tick=drawID();
+        auto latest=[&](unsigned form,unsigned file) {
+            for (auto& f:views::reverse(capture->frames))
+                if (atomic_ref(f.ready).load() && f.actor==form)
+                    return f.owner==file && f.draw+5>=tick && !f.omitted ? f.graph : 0u;
+            return 0u;
+        };
+        const auto phase=live.phase.load();
+        const bool active=phase==Live::play || phase==Live::restore;
+        auto a=latest(subject,active ? live.revision+1 : 1), b=latest(peer,1);
+        if (!a || !b) return;
+        if (phase==Live::baseline) {
+            // A rest pose may include auxiliary clips on the same slot.
+            // Compare the full pose signature unless an explicit rest
+            // machine accounts for independent random head/tail layers.
+            Live::Pose quiet;
+            for (auto id:{a,b}) {
+                unsigned hits=0;
+                for (auto& f:views::reverse(capture->frames)) {
+                    if (!atomic_ref(f.ready).load() || f.graph!=id) continue;
+                    Live::Pose pose;
+                    if (f.omitted || f.owner!=1 || f.draw+7<tick) return;
+                    for (unsigned i=0;i<f.count;++i) {
+                        auto& n=f.nodes[i];
+                        if (n.kind==3) return;
+                        if (n.kind!=1 && n.kind!=2) continue;
+                        if (!n.source) return;
+                        auto& name=sources[n.source].name;
+                        if (!live.byState || (n.kind==1 && name==live.rest)) pose.emplace_back(n.kind,name,n.value);
+                    }
+                    ranges::sort(pose);
+                    if (ranges::count(pose,tuple{live.byState ? 1u : 2u,live.rest,live.binding})!=1) return;
+                    if (quiet.empty()) quiet=pose;
+                    if (quiet!=pose) return;
+                    if (++hits==3) break;
+                }
+                if (hits!=3) return;
+            }
+            live.quiet=move(quiet);
+        }
+        if (!live.peerGeneration) live.peerGeneration=b;
+        if (live.peerGeneration!=b || motion::retired(b)) return fail("Peer generation changed");
+        if (live.generation!=a && live.generation &&
+            (!(phase==Live::play || phase==Live::replay) || !motion::retired(live.generation)))
+            return fail("Unexpected generation");
+        live.generation=a;
+        const auto ref=RE::TESForm::LookupByID(subject.load());
+        if (!ref || field<uintptr_t>(ref)!=REL::ID(207886).address()) return fail("Subject lost");
+        if (phase==Live::baseline || phase==Live::play || phase==Live::replay) {
+            animation::replay(subject,live.input.c_str());
+            animation::replay(peer,live.input.c_str());
+            live.next=tick+live.span;
+            live.deadline=live.next+180;
+            live.phase=active ? Live::restore : live.revision==live.rounds ? Live::done : Live::waiting;
+            return;
+        }
+        unsigned pending=0;
+        const auto action=phase==Live::discard ? discardAt : active ? restoreAt : installAt;
+        const auto result=replaceManager(*static_cast<RE::Actor*>(ref),action,false,pending);
+        if (result==Swap::busy) return;
+        if (phase==Live::discard ? result!=Swap::unchanged || pending!=installAt : result!=Swap::attached)
+            return fail("Live build rejected");
+        live.next=tick+25;
+        live.deadline=live.next+180;
+        live.phase=phase==Live::discard ? Live::install : active ? Live::replay : Live::play;
+    });
+}
+#endif
 
 bool previewBusy()
 {
@@ -1192,6 +1392,8 @@ void disable() { enabled=false; resume(); }
 bool followSwap() { return enabled && capture->smoke>=swapGraph; }
 bool finished()
 {
+    if (capture->smoke==liveGraph) return live.phase==Live::failed ||
+        (live.phase==Live::done && drawID()>=live.next) || drawID()>=2900;
     if (longTrial(capture->smoke)) return drawID()>=1090;
     return capture->smoke && drawID()>=(followSwap() ? 750u :
         capture->smoke==lifetime || capture->smoke==privateEdge || capture->smoke==stageGraph ? 460u : 220u);

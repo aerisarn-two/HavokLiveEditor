@@ -325,7 +325,8 @@ void spawnCreatures()
             if (!npc || !id || npc->GetFormID() != id || firstWord(npc) != address(195816)) continue;
             auto position = player->GetPosition();
             const float angle = 2.399963f * i;
-            if (animation::editor.trial==graphtrace::trial && graphtrace::isCourse(session->debug.smoke)) {
+            if (animation::editor.trial==graphtrace::trial &&
+                (graphtrace::isCourse(session->debug.smoke) || session->debug.smoke==graphtrace::liveGraph)) {
                 // QASmoke snaps adjacent starts to overlapping positions.
                 // Put A ahead on the known walkable strip and let B follow.
                 position.x = -1700.f;
@@ -558,7 +559,8 @@ void onMessage(SKSE::MessagingInterface::Message* message)
     const bool survey = session->contact.mode == 4 || session->contact.mode == 7;
     const bool browser = survey || session->contact.mode == 2 || session->contact.mode == 3;
     if (survey) inspector::bind(session->save);
-    if (paced()) contact::bind(session->supports);
+    if (paced() || (animating() && session->debug.smoke==graphtrace::liveGraph))
+        contact::bind(session->supports);
     if (animating() || desktop::bundled()) {
         animation::editor.events = &session->contact;
         sets::save = &session->sets;
@@ -1033,7 +1035,14 @@ void drawn()
     }
     if (animation::editor.trial==graphtrace::trial) {
         const bool courseTest=graphtrace::isCourse(session->debug.smoke);
-        if (!courseTest && draw==12) SKSE::GetTaskInterface()->AddTask(stageIdlePair);
+        if (!courseTest && session->debug.smoke!=graphtrace::liveGraph && draw==12)
+            SKSE::GetTaskInterface()->AddTask(stageIdlePair);
+#ifndef HLE_IN_PROCESS
+        if (session->debug.smoke==graphtrace::liveGraph) {
+            graphtrace::liveUpdate(session->roster[1].form);
+            return;
+        }
+#endif
         if (session->debug.smoke>=graphtrace::stageGraph) {
 #ifndef HLE_IN_PROCESS
             if (worldTrial::enabled()) {

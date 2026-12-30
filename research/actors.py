@@ -212,7 +212,7 @@ def capture(args, name, writer=None, cold=False, *, gait=None, rigs=None, animat
     with sandbox() as session, test_cell(loose=bool(writer or animation), cell=cell,
                                           gait=bool(gait or animation),save_name=save_name,
                                           fixed_step=bool((cold and gait and rigs) or (reload and args.reload_smoke=="event") or
-                                                          (graph and (graph.clock or args.graph_smoke)))), ExitStack() as stack:
+                                                          (graph and (graph.clock or args.graph_smoke or hasattr(graph,"control"))))), ExitStack() as stack:
         if animation:
             if graph:
                 animation.stage(9)
@@ -239,7 +239,7 @@ def capture(args, name, writer=None, cold=False, *, gait=None, rigs=None, animat
             writer.stage()
             if not cold:
                 stack.enter_context(writer.serve(session))
-        plan = stage_curves(writer.source if writer else None)
+        plan = stage_curves(writer.source if writer else getattr(graph,"source",None))
         if gait:
             require((not writer or (cold and rigs and writer.loose and not args.preview)) and
                     not args.curve_smoke, "Gait trial requires natural queries and no save target")
@@ -348,7 +348,10 @@ def capture(args, name, writer=None, cold=False, *, gait=None, rigs=None, animat
                     player = pointer(va[403521])
                     print("Verified 37893 path request; player yaw", struct.unpack("<f", struct.pack("<I", pointer(player+0x50)&0xffffffff))[0])
                     command(f"delete break {path[1]}")
-                run(va, command, pointer, session, False)
+                if graph and hasattr(graph,"control"):
+                    graph.control(va,command,pointer,session)
+                else:
+                    run(va, command, pointer, session, False)
             addresses = check_ledger()
             if graph and graph.smoke=="mount":
                 from graph_sync import check_sync_names

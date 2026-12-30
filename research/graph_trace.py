@@ -256,7 +256,8 @@ class Graph:
             (GAME/"hle-graph-clock.request").touch()
         self.write_index(GAME)
 
-    def write_index(self,folder):
+    def write_index(self,folder,*,files=None):
+        if files is None: files=self.files
         with (folder/"hle-graph.bin").open("xb") as out:
             def number(i):
                 out.write(struct.pack("<i",i))
@@ -267,8 +268,8 @@ class Graph:
                 number(len(raw))
                 out.write(raw)
 
-            number(len(self.files))
-            for g in self.files:
+            number(len(files))
+            for g in files:
                 path = folder/"Data"/g["path"]
                 if path.exists():
                     require(digest(path.read_bytes())==g["hash"],"Behavior changed during staging")

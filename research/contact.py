@@ -118,7 +118,7 @@ def decode(session):
         seq = row["seq"]
         ready, flags, *f = POSE.unpack_from(session, CONTACT + TRIAL.size + seq * POSE.size)
         if ready:
-            if mode == 7 and key == 2435:
+            if mode == 7 and key in (2435,2436):
                 direct, projected, *xyz = SUPPORT.unpack_from(session, SUPPORTS + seq*SUPPORT.size)
                 poses.append(dict(seq=seq, direct=direct, projected=projected,
                                   supports=[xyz[i:i+3] for i in range(0, 24, 3)]))

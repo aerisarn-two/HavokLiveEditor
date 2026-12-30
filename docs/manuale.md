@@ -225,6 +225,14 @@ Nell’esempio X è passata da 71,5 a 71,2. Dopo il riavvio il cane si muoveva a
 
 ![La scelta privata porta il primo cavallo ad Attack1 sul binding 0](../screenshots/creature-guide/graph-private.png)
 
+### Confrontare behavior senza riavviare
+
+Nel [laboratorio a due attori](graph-debugger.md#live-creature-revisions)
+scegli la clip o lo stato di riposo, l’evento e la clip da misurare.
+Il comando di sviluppo carica ogni revisione su A a riposo, ripete l’evento
+su A e B e ripristina A. `live.jsonl` mostra le misure in diretta, comprese
+le posizioni delle ossa richieste. I comandi F6 per il cavallo restano separati.
+
 ### Aggiungere un’azione sul cavallo originale
 
 Apri **New Attack2 action**. Mantieni `HLE_Attack2` o copia un nome e premi **Paste name**. Usa `HLE_` seguito da lettere, cifre o trattini bassi, per un massimo di 56 caratteri complessivi.

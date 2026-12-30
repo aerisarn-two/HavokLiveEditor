@@ -1,5 +1,14 @@
 # Havok Live Editor — working plan
 
+**2026-12-30 · [Live creature revisions](research/README.md#live-creature-revisions-on-17104).**
+Mode 20, `research/live_graph.py`: stage compatible single-owner behaviors
+after a live measurement, discard, install, exercise and restore A with B
+running. Passed on Fellrunner and stock Horse. Final Fellrunner trace
+`live-graph-ggihn981`: external file, then measured 29 → requested 35 → 29
+HitFrame steps, eight world markers, no DDS. Next: use the same protocol
+between AI encounters, recheck control and rest after disarm, join floor
+rays to the final skinned pose. Retain cold-load and visual release checks.
+
 [Manuale operativo in italiano](docs/manuale.md) · [English user manual](docs/manual.md)
 
 **Distribution · 2026-12-25.** [0.2.0](README.md) links the asset code into the SKSE

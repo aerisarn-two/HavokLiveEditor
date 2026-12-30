@@ -48,6 +48,51 @@ until the game thread finishes with the clone. A surviving private clone
 must pass the same quiet-state checks before restoration. Deactivation
 invalidates its identity even when graph recording is off.
 
+## Live creature revisions
+
+`research/live_graph.py` is the development **sandbox** launcher (AE 1.7.104).
+Build with `bash HavokLiveEditor/build.sh` when the shared build is free.
+From the workspace, this example uses the staged Fellrunner files:
+
+```bash
+source ./native-env.sh
+fr=build/fellrunner/foot81/build/fellrunner/full03
+./skyrim-session.sh python3 -B HavokLiveEditor/research/live_graph.py \
+  FellrunnerProject 000800:FellrunnerActors.esp --data "$fr/Data" \
+  --plugin "$fr/Data/Fellrunner.esp" --plugin "$fr/Actors/Data/FellrunnerActors.esp" \
+  --rest Idle --event attackStart_FRBite --clip AttackBite \
+  --bone Head_M --bone Jaw_M --bone Toes_L --bone Toes_R \
+  --revision 1.2 --revision hit:35
+```
+
+For the private development build append `--dll build/havok-live/live-lab/HavokLiveEditor.dll --replay build/havok-live/live-lab/replay/Replay.dll`.
+For a stock test use an empty data directory, no plugin arguments, and
+`HorseProject 068D6D:Skyrim.esm --rest-state RootBehavior:0 --event attackStart_Attack2 --clip Attack2 --revision 1.15 --span 165`.
+The fixed step is 1/60 s. `--span` gives each action time to finish.
+
+* Repeat `--revision` with a **behavior HKX path**, a playback rate (0.5–2),
+  or `hit:N`. Each request starts from the original project. The controller
+  reads a file only after observing A's action on the original or restored
+  graph. `hit:N` measures the single absolute behavior trigger, then changes
+  clip playback to reach it at update N, counting the first clip update as 1.
+  This also retimes other events. It does not change the distributed files.
+* Use one character and one self-contained root. Keep the rig, slot order,
+  clip inventory, event names/flags, variables, roles and properties compatible.
+  For `--rest`, the two actors must first agree on the complete active clip
+  and machine signature across three updates. For independent random layers
+  use a verified inner `--rest-state Machine:ID`. Both modes require rest,
+  zero speed, no combat, pairing, mount or active transition at replacement.
+  The original manager stays live through the initial validation/discard.
+* Follow `live.jsonl` in the printed directory. `trace.json` joins HLE frames,
+  source indices, receipts, deployments and up to eight named world markers.
+  The next update publishes the preceding pose, so each generation lacks
+  its final pose. `verified.json` checks observed rates, hit steps, ownership,
+  retirement, control continuity and restoration. For other edits inspect the
+  affected consumer in the trace; a rate check alone cannot certify an IK fix.
+  Replay with `python3 -B HavokLiveEditor/research/live_graph.py --offline <trace.json>`.
+  This bounded run records no images. New symbols, child behavior owners,
+  cache edits and final installed-file qualification need separate tests.
+
 ## Laboratory launcher
 
 Use the development launcher to place a controlled pair, retain a capture

@@ -12,6 +12,8 @@ Tune a creature’s gait, adjust when an attack lands, or replace an animation w
 
 **Development build:** [Behavior](docs/graph-debugger.md) opens a live graph from the selected actor. Inspect state changes, events, bindings and variables. Stock HorseProject supports a one-shot transition preview and shared authoring of an additional Attack2 action.
 
+The [paired live laboratory](docs/graph-debugger.md#live-creature-revisions) can load successive compatible behavior HKX files for one creature, replay an input on both actors and restore the original graph without restarting Skyrim. It can also adjust a clip clock from a measured HitFrame.
+
 [Live HKX](docs/manual.md#edit-the-pose-in-blender) exchanges baked poses with Blender. In SpeedData, **Stride calibration** measures recent strides on stock dog, wolf and horse rigs and suggests a point only when all three contact estimates improve.
 
 [IDLE](docs/manual.md#8c--change-which-idle-a-creature-chooses) follows Skyrim’s choices from condition checks to the active clip. Test a draft against simulated inputs, then export a separate `HLE-Idles.esp` and restart to load it.

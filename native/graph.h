@@ -13,6 +13,7 @@ namespace graphtrace {
     constexpr uint32_t cameraGraph=13, worldGraph=14, mountGraph=15, branchGraph=16;
     constexpr uint32_t referenceGraph=17;
     constexpr uint32_t crossSave=18, brakeGraph=19;
+    constexpr uint32_t liveGraph=20;
     constexpr bool isWorld(uint32_t mode) { return mode==worldGraph || mode==crossSave; }
     constexpr bool isCourse(uint32_t mode) { return mode==courseGraph || mode==angleGraph || mode==brakeGraph; }
     constexpr bool transfersBlend(uint32_t mode) { return mode==syncGraph || mode==blendGraph; }
@@ -60,6 +61,7 @@ namespace graphtrace {
     void rebuild(RE::Actor& actor,uint32_t draw,bool afterLoad=false);
     void audit(RE::Actor& actor);
 #ifndef HLE_IN_PROCESS
+    void liveUpdate(uint32_t peer);
     unsigned worldSample(RE::Actor& actor,int phase);
     void worldMessage(int message,bool ok);
     void activateMount(RE::Actor& horse,RE::Actor& rider,int draw);
