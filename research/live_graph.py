@@ -524,13 +524,12 @@ def main():
     parser.add_argument("--clip",required=True)
     parser.add_argument("--bone",action="append",default=[],help="World-space marker, up to eight")
     parser.add_argument("--span",type=int,default=125)
-    parser.add_argument("--revision",action="append",required=True,help="Behavior HKX, clip rate, hit:N, or Fellrunner probe")
+    parser.add_argument("--revision",action="append",required=True,help="Behavior HKX, clip rate, hit:N, or probe (local playback binding)")
     parser.add_argument("--local",action="append",default=[],help="Allow an added project-local scalar Name:bool or Name:real")
     parser.add_argument("--dll",type=Path)
     parser.add_argument("--replay",type=Path,default=REPLAY)
     opt=parser.parse_args()
     if "probe" in opt.revision:
-        require(opt.project=="FellrunnerProject" and opt.clip=="AttackBite","Expected Fellrunner Bite")
         opt.local.extend(["hleProbeFast:bool","hleProbeRate:real"])
     require(len(set(opt.bone))==len(opt.bone)<=8 and all(0<len(b.encode())<64 for b in opt.bone),
             "Expected up to eight distinct markers")

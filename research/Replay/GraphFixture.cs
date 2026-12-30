@@ -36,12 +36,21 @@ static class GraphFixture
         if (probe) {
             // The authored speed stays at 1. Only a working BOOL -> REAL ->
             // member chain can produce 1.25 instead of the .75 initial value.
-            if (clip!="AttackBite" || generator.m_playbackSpeed!=1 || generator.m_variableBindingSet!=null ||
-                graph.VariableIndex("hleProbeFast")>=0 || graph.VariableIndex("hleProbeRate")>=0)
-                throw new InvalidDataException("Expected unbound Fellrunner Bite");
+            if (generator.m_playbackSpeed!=1 || generator.m_variableBindingSet!=null)
+                throw new InvalidDataException($"Probe requires an unbound unit-rate clip: {clip}");
+            var speedIndex=graph.VariableIndex("Speed");
+            if (speedIndex<0 || graph.Data.m_variableInfos[speedIndex].m_type!=(sbyte)VariableType.VARIABLE_TYPE_REAL ||
+                graph.VariableIndex("hleProbeFast")>=0 || graph.VariableIndex("hleProbeRate")>=0 ||
+                graph.Reachable().OfType<hkbEvaluateExpressionModifier>().Any(m=>m.m_name=="HLE_RateProbe"))
+                throw new InvalidDataException("Probe requires REAL Speed and unused probe symbols");
+            var hosts=graph.Reachable().OfType<hkbModifierList>()
+                .Where(list=>list.m_enable && list.m_modifiers.OfType<BSSpeedSamplerModifier>().Any(m=>m.m_enable))
+                .ToArray();
+            if (hosts.Length!=1)
+                throw new InvalidDataException("Probe requires one enabled modifier list containing a speed sampler");
             graph.BoolVariable("hleProbeFast");
             graph.RealVariable("hleProbeRate",.75f);
-            graph.Require<hkbModifierList>("FellrunnerRoot_ML").m_modifiers.Add(
+            hosts[0].m_modifiers.Add(
                 graph.Expressions("HLE_RateProbe","hleProbeFast = Speed < 1",
                                   "hleProbeRate = cond(hleProbeFast,1.25,0.75)"));
             graph.Bind(generator,"playbackSpeed","hleProbeRate");
