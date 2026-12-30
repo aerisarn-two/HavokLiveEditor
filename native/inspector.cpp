@@ -10,6 +10,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include "inspector.h"
 #include "animation.h"
 #include "sets.h"
@@ -28,6 +29,8 @@ namespace {
     ComPtr<ID3D11DeviceContext> immediate;
     HWND window;
     bool archive, baselineSaved;
+    char lab[17]{};
+    bool compact;
     constexpr ImVec4 mint{0.32f, 0.91f, 0.76f, 1};
     constexpr ImVec4 amber{1, 0.72f, 0.32f, 1};
     constexpr ImVec4 muted{0.64f, 0.71f, 0.80f, 1};
@@ -38,6 +41,20 @@ namespace {
         if (FAILED(chain->GetDesc(&desc)) || FAILED(chain->GetDevice(IID_PPV_ARGS(device.ReleaseAndGetAddressOf()))))
             return false;
         window = desc.OutputWindow;
+        if (!isStandalone()) {
+            char view[80]{};
+            const auto length = GetEnvironmentVariableA("SKYRIM_SLOT", lab, sizeof lab);
+            const auto size = GetEnvironmentVariableA("SKYRIM_VIEW", view, sizeof view);
+            int x, y, w, h;
+            if (length && length < sizeof lab && size && size < sizeof view &&
+                sscanf_s(view, "%d %d %d %d", &x, &y, &w, &h) == 4 && w > 0 && h > 0) {
+                compact = true;
+                // Wine/KWin may override the INI location at map time. Move
+                // only our own swap chain, without activation or restacking.
+                SetWindowPos(window, nullptr, x, y, 0, 0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+            } else lab[0] = 0;
+        }
         archive = !isStandalone() && GetFileAttributesW(L"hle-shot.request") != INVALID_FILE_ATTRIBUTES;
         device->GetImmediateContext(immediate.ReleaseAndGetAddressOf());
         IMGUI_CHECKVERSION();
@@ -158,6 +175,26 @@ void tuning(const Snapshot& s, float scale)
 }
 
 namespace {
+    // Panel logic also drives scripted tests and graph handshakes. Run it
+    // normally, but only submit this one non-interactive line in grid mode.
+    ImDrawList* labStatus(const Snapshot& s)
+    {
+        char text[144];
+        const ActorRow* actor = nullptr;
+        for (unsigned i=0; i<s.count; ++i) {
+            const auto& row = s.actors[i];
+            if (row.graph && row.graph == s.tuningGraph) { actor = &row; break; }
+            if (!actor && row.form != 0x14) actor = &row;
+        }
+        sprintf_s(text, "%s   |   %s   %s   |   %u   [F11]", lab,
+            actor ? actor->project : "HLE", actor ? actor->clip : "", s.count ? s.updates : s.slot);
+        auto* list = ImGui::GetForegroundDrawList();
+        const auto size = ImGui::CalcTextSize(text);
+        list->AddRectFilled({6,6}, {size.x+26,size.y+16}, IM_COL32(10,16,24,202), 5);
+        list->AddText({16,11}, IM_COL32(168,246,226,255), text);
+        return list;
+    }
+
     void render(IDXGISwapChain* chain, const Snapshot& s, bool picking=false)
     {
         if (!context && !initialize(chain)) return;
@@ -171,7 +208,14 @@ namespace {
         buffer->GetDesc(&desc);
         auto& io = ImGui::GetIO();
         io.DisplaySize = {float(desc.Width), float(desc.Height)};
-        if (picking || (s.count && !s.smoke)) actorInput(window);
+        if (lab[0]) {
+            static bool held;
+            const bool down = GetForegroundWindow()==window && (GetAsyncKeyState(VK_F11) & 0x8000);
+            if (down && !held) compact = !compact;
+            held = down;
+        }
+        const bool minimal = compact && !s.manual && !picking;
+        if (picking || (s.count && !s.smoke)) actorInput(minimal ? nullptr : window);
         using Clock = std::chrono::steady_clock;
         static auto last = Clock::now();
         const auto now = Clock::now();
@@ -198,10 +242,22 @@ namespace {
             tuning(s, scale);
             ImGui::End();
         }
+        auto* status = minimal ? labStatus(s) : nullptr;
         ImGui::Render();
         immediate->OMGetRenderTargets(1, &prior, &depth);
         immediate->OMSetRenderTargets(1, view.GetAddressOf(), nullptr);
-        ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+        auto* data = ImGui::GetDrawData();
+        if (status) {
+            ImDrawData bar;
+            bar.Valid = true;
+            bar.DisplayPos = data->DisplayPos;
+            bar.DisplaySize = data->DisplaySize;
+            bar.FramebufferScale = data->FramebufferScale;
+            bar.Textures = data->Textures;
+            bar.OwnerViewport = data->OwnerViewport;
+            bar.AddDrawList(status);
+            ImGui_ImplDX11_RenderDrawData(&bar);
+        } else ImGui_ImplDX11_RenderDrawData(data);
         immediate->OMSetRenderTargets(1, prior.GetAddressOf(), depth.Get());
         if (!picking && ImGui::GetDrawData()->TotalVtxCount > 0) {
             drawn();
