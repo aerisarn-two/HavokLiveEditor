@@ -380,7 +380,8 @@ def check_local_links(trace,actor,frames):
     return counts
 
 
-def verify(data):
+def verify_pair(data,*,resets=()):
+    """Validate shared isolation and swap evidence before testing the exercise."""
     trace=data["debug"]
     check_capture(trace)
     a,b=trace["actors"]
@@ -396,19 +397,17 @@ def verify(data):
     for spec,file in zip(trace["revisions"],private):
         require(spec["hashes"].get(file["path"])==file["hash"],"Different private behavior")
         check_symbols(base,file,allowed)
-    index=sources(trace)
-    receipts=[tag["seq"] for tag in data["tags"] if tag["tag"].casefold()=="hitframe"]
     poses={p["seq"]:p for p in data["poses"]}
     markers=trace.get("markers",[])
-    used=[]
-    measures={}
+    pair={}
     for actor in (a,b):
         frames=[f for f in trace["frames"] if f["actor"]==actor]
         require(all(y["draw"]==x["draw"]+1 for x,y in zip(frames,frames[1:])),"Discontinuous draws")
         if markers:
-            world=[poses[f["seq"]]["supports"] for f in frames if f["draw"]>=40 and f["seq"] in poses]
-            require(not any(all(math.dist(x[i],y[i])>50 for i in range(len(markers)))
-                            for x,y in zip(world,world[1:])),"World discontinuity in stationary trial")
+            world=[(f["draw"],poses[f["seq"]]["supports"]) for f in frames if f["draw"]>=40 and f["seq"] in poses]
+            require(not any(all(math.dist(x[i],y[i])>50 for i in range(len(markers))) and
+                            not (actor==a and any(start<=t<=end+1 for t in resets))
+                            for (start,x),(end,y) in zip(world,world[1:])),"World discontinuity in stationary trial")
         gens=[(g,list(rows)) for g,rows in itertools.groupby(frames,key=lambda f:f["graph"])]
         expected=[1]+[x for i in range(count) for x in (i+2,1)] if actor==a else [1]
         require(len(gens)==len(expected)==len({g for g,_ in gens}),"Unexpected generation count")
@@ -440,6 +439,23 @@ def verify(data):
                         0<=after[1][0]["draw"]-restore["draw"]<=1,"Unmatched swap boundary")
                 if "measurement" in revision:
                     require(revision["measurement"]["graph"]==prior[0],"Stale measurement")
+        pair[actor]=gens
+    return pair
+
+
+def verify(data):
+    pair=verify_pair(data)
+    trace=data["debug"]
+    a,b=trace["actors"]
+    count=trace["expected"]
+    index=sources(trace)
+    receipts=[tag["seq"] for tag in data["tags"] if tag["tag"].casefold()=="hitframe"]
+    poses={p["seq"]:p for p in data["poses"]}
+    markers=trace.get("markers",[])
+    used=[]
+    measures={}
+    for actor,gens in pair.items():
+        frames=[f for _,rows in gens for f in rows]
         samples=[(f,n["time"]) for f in frames for n in f["nodes"] if n["kind"]==2 and n["source"] and
                  index[n["source"]][1]["name"]==trace["clip"]]
         spans=[list(rows) for _,rows in itertools.groupby(enumerate(samples),
@@ -485,7 +501,7 @@ def verify(data):
         wanted=[baseline]+[x for r in trace["revisions"] for x in (r["rate"] if actor==a else baseline,baseline)]
         require(all(abs(x-y)<.01 for x,y in zip(rates,wanted)),f"Unexpected rate: {rates} vs {wanted}")
         measures[actor]=dict(generations=[g for g,_ in gens],rates=rates,hitSteps=contacts)
-        if allowed: measures[actor]["linkedWords"]=check_local_links(trace,actor,frames)
+        if trace.get("local"): measures[actor]["linkedWords"]=check_local_links(trace,actor,frames)
         if markers: measures[actor]["worldExcursion"]=motion
     require(sorted(used)==sorted(receipts),"Unattributed or duplicate HitFrame")
     require(measures[a]["rates"][::2]==measures[b]["rates"][::2],"Peer baseline mismatch")

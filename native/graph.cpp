@@ -115,7 +115,7 @@ namespace {
         unordered_map<string,int> locals;
         unsigned rounds{},span{},revision{},next{},deadline{},generation{},peerGeneration{};
         int binding=-1;
-        bool sync{},byState{};
+        bool sync{},byState{},exercising{};
         using Pose=vector<tuple<unsigned,string,int>>;
         Pose quiet;
         enum Phase { baseline, waiting, discard, install, play, restore, replay, done, failed };
@@ -1168,7 +1168,7 @@ void rebuild(RE::Actor& actor,uint32_t draw,bool afterLoad)
 // One command at a time, addressed to the two spawned references. The
 // controller can author the next HKX from the previous measurement while
 // Skyrim keeps running. Each publication uses a never-before-linked path.
-void liveUpdate(uint32_t peer)
+void liveUpdate(uint32_t peer,LiveExercise exercise)
 {
     const unsigned now=drawID();
     if (!enabled || queued || now<48 || now<live.next || live.phase>=Live::done) return;
@@ -1214,7 +1214,7 @@ void liveUpdate(uint32_t peer)
     if (live.phase==Live::baseline && !live.deadline) live.deadline=now+180;
     if (now>live.deadline) return fail("No quiescent generation");
     queued=true;
-    SKSE::GetTaskInterface()->AddTask([peer,fail] {
+    SKSE::GetTaskInterface()->AddTask([peer,fail,exercise] {
         struct Release { ~Release() { queued=false; } } release;
         desktop::CaptureGate gate;
         if (!gate || !enabled) return;
@@ -1229,7 +1229,7 @@ void liveUpdate(uint32_t peer)
         const bool active=phase==Live::play || phase==Live::restore;
         auto a=latest(subject,active ? live.revision+1 : 1), b=latest(peer,1);
         if (!a || !b) return;
-        if (phase==Live::baseline) {
+        if (phase==Live::baseline && !live.exercising) {
             // A rest pose may include auxiliary clips on the same slot.
             // Compare the full pose signature unless an explicit rest
             // machine accounts for independent random head/tail layers.
@@ -1267,15 +1267,26 @@ void liveUpdate(uint32_t peer)
         const auto ref=RE::TESForm::LookupByID(subject.load());
         if (!ref || field<uintptr_t>(ref)!=REL::ID(207886).address()) return fail("Subject lost");
         if (phase==Live::baseline || phase==Live::play || phase==Live::replay) {
-            if (!live.locals.empty()) {
+            if (!live.exercising && !live.locals.empty()) {
                 auto other=RE::TESForm::LookupByID(peer);
                 if (!other || field<uintptr_t>(other)!=REL::ID(207886).address()) return fail("Peer lost");
                 audit(*static_cast<RE::Actor*>(ref));
                 audit(*static_cast<RE::Actor*>(other));
             }
-            animation::replay(subject,live.input.c_str());
-            animation::replay(peer,live.input.c_str());
-            live.next=tick+live.span;
+            if (exercise) {
+                const auto status=exercise(!live.exercising,subject,peer,a,b,active ? live.revision+1 : 1);
+                if (status==Exercise::failed) return fail("Live exercise rejected");
+                live.exercising=status==Exercise::running;
+                if (live.exercising) {
+                    live.deadline=tick+180;
+                    return;
+                }
+                live.next=tick+5;
+            } else {
+                animation::replay(subject,live.input.c_str());
+                animation::replay(peer,live.input.c_str());
+                live.next=tick+live.span;
+            }
             live.deadline=live.next+180;
             live.phase=active ? Live::restore : live.revision==live.rounds ? Live::done : Live::waiting;
             return;

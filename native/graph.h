@@ -61,7 +61,13 @@ namespace graphtrace {
     void rebuild(RE::Actor& actor,uint32_t draw,bool afterLoad=false);
     void audit(RE::Actor& actor);
 #ifndef HLE_IN_PROCESS
-    void liveUpdate(uint32_t peer);
+    // Sandbox exercises run on the game task queue, not the render thread.
+    // Return running until teardown completes. Manager replacement still
+    // independently checks the original resting signature and controller.
+    enum class Exercise { running, complete, failed };
+    using LiveExercise=Exercise (*)(bool start,uint32_t subject,uint32_t peer,
+                                    uint32_t generation,uint32_t peerGeneration,uint32_t owner);
+    void liveUpdate(uint32_t peer,LiveExercise exercise=nullptr);
     unsigned worldSample(RE::Actor& actor,int phase);
     void worldMessage(int message,bool ok);
     void activateMount(RE::Actor& horse,RE::Actor& rider,int draw);

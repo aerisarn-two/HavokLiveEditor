@@ -286,6 +286,10 @@ def capture(args, name, writer=None, cold=False, *, gait=None, rigs=None, animat
                 else:
                     group = [a for a in select(plan) if a["project"].casefold() == args.project.casefold()] * 2
                 require(len(group) == 2, f"Unknown creature project: {args.project}")
+                if graph and getattr(graph,"opponents",None):
+                    require(hasattr(graph,"control") and not graph.course and len(graph.opponents)<=8,
+                            "Expected a live pair and up to eight separate opponents")
+                    group += graph.opponents
                 if graph and graph.course:
                     target, = [a for a in select(plan) if a["project"]=="ChickenProject"]
                     group += [target,target]
