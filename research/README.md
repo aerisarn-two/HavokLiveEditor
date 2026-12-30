@@ -1,5 +1,36 @@
 # Runtime evidence — 1.7.104.0 Steam x64
 
+## Local variable insertion on 1.7.104
+
+2026-12-30. [Reproduction and limits](../docs/graph-debugger.md#insert-local-variables-in-a-live-revision).
+`live-graph-o3e24dsm/trace.json`, one launch. PE `30af638e`, private
+`locals-lab/HavokLiveEditor.dll` `f7b22964cc3da95447267844c8db2575542037535a4502fdfe4f7932d09574f7`,
+Replay `3576df1d`, HKSK `d6c6a7cf`, index Replay `fe4e8a20`. No new RVAs.
+32893 builds a separate manager. Audit 63557 (+BCA010) against each active
+wrapper's own words, including shifted indices. Do not copy the old cache.
+
+* With the same rig and 53 animation slots the original contract rejected
+  `foot82` `ff91e98b` → `foot83` `5c37319b`: 109 → 112 variables, 23 shifted.
+  Declaring `frRearSupport` REAL 86 and `frRearLow0/1` BOOL 90/91 allowed
+  private owner 2 `3ba59ce5`. Discard/install/restore draws 177/202/352.
+  On FF000800, `iState_FellrunnerSwim` INT32 resolved 89 → 92 → 89,
+  getter value 1 each time. New locals read zero at rest. The stationary
+  command does not measure reverse support under load.
+* Second owner `560ee6ab` at 506/531/681 appended `hleProbeFast` BOOL 109
+  and `hleProbeRate` REAL 110. Both the holder and graph reported true and
+  1.25 on draw 556. Binding 14 ran at 1.25, HitFrame step 24 vs 29 before
+  and after. FF000800 generations 17/19/20/21/22, FF000809 stayed on 18
+  with 109 words, playback 1 and step 29 for all five inputs.
+* 833 draws, 1,654 graph frames, 4,076 signals, 1,648 poses, no drops or
+  DDS. Ten audits: 1,095 word links, 1,065 scalar reads, 30 vector components,
+  790 event lookups, 50 bound channels, cache before/after. WineDbg breakpoint
+  8 at +8F8DE0; exited and cleaned up. Next: inspect the two planted-foot
+  outputs during actual retreat, braking and restart.
+
+Replay both suites (14 tests including corrupted bindings, cache and getter):
+`HLE_LIVE_TRACE=build/havok-live/live-graph-ggihn981/trace.json HLE_LOCAL_TRACE=build/havok-live/live-graph-o3e24dsm/trace.json python3 -B -m unittest discover -s HavokLiveEditor/research -p test_live_graph.py`.
+The 88 graph tests also passed.
+
 ## Live creature revisions on 1.7.104
 
 2026-12-30. [Launcher and contract](../docs/graph-debugger.md#live-creature-revisions).

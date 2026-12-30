@@ -233,6 +233,11 @@ Il comando di sviluppo carica ogni revisione su A a riposo, ripete l’evento
 su A e B e ripristina A. `live.jsonl` mostra le misure in diretta, comprese
 le posizioni delle ossa richieste. I comandi F6 per il cavallo restano separati.
 
+Per aggiungere variabili locali BOOL o REAL, [dichiarale una per una](graph-debugger.md#insert-local-variables-in-a-live-revision)
+con `--local`, ad esempio `--local frRearSupport:real`. Il laboratorio verifica
+gli indici spostati su entrambi gli attori e al ripristino. Ogni grafo parte
+dai propri valori. Per altre modifiche ai simboli occorre una nuova baseline.
+
 ### Aggiungere un’azione sul cavallo originale
 
 Apri **New Attack2 action**. Mantieni `HLE_Attack2` o copia un nome e premi **Paste name**. Usa `HLE_` seguito da lettere, cifre o trattini bassi, per un massimo di 56 caratteri complessivi.

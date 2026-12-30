@@ -281,6 +281,11 @@ replays the input on A and B, then restores A. Follow `live.jsonl` for
 measurements, including optional world markers. The F6 horse commands below
 are separate from this launcher.
 
+For new project-local BOOL or REAL variables, [declare each addition](graph-debugger.md#insert-local-variables-in-a-live-revision)
+with `--local`, e.g. `--local frRearSupport:real`. The lab checks shifted
+indices on both actors and after restoration. New graphs start with their
+own values. Other symbol changes still require a separate baseline.
+
 ### Add a reusable action on a stock horse
 
 Open **New Attack2 action**. Keep `HLE_Attack2` or copy a name and click **Paste name**. Use `HLE_` followed by letters, numbers or underscores, up to 56 characters total.

@@ -90,8 +90,44 @@ The fixed step is 1/60 s. `--span` gives each action time to finish.
   retirement, control continuity and restoration. For other edits inspect the
   affected consumer in the trace; a rate check alone cannot certify an IK fix.
   Replay with `python3 -B HavokLiveEditor/research/live_graph.py --offline <trace.json>`.
-  This bounded run records no images. New symbols, child behavior owners,
+  This bounded run records no images. New events, child behavior owners,
   cache edits and final installed-file qualification need separate tests.
+
+### Insert local variables in a live revision
+
+The default requires identical variable tables. For a single-owner behavior,
+declare each **new project-local** scalar with `--local name:bool` or
+`--local name:real`. Use a project prefix (2–12 lowercase letters followed by
+an uppercase letter), at most 63 characters per name, 32 declarations and
+256 total variables. Check that the names belong to the author, not the engine.
+The new graph may insert them between existing variables. Rebuild the HKX
+with its own binding indices. Preserve the relative order, types, roles,
+flags and member/sync links of existing variables. Additions must have
+zero role and flags. No transfer of old values, references or quad indices.
+
+```bash
+source ./native-env.sh
+fr=build/fellrunner/foot82/build/fellrunner/full03
+new=build/fellrunner/foot83/build/fellrunner/full03
+lab=build/havok-live/locals-lab
+./skyrim-session.sh python3 -B HavokLiveEditor/research/live_graph.py \
+  FellrunnerProject 000800:FellrunnerActors.esp --data "$fr/Data" \
+  --plugin "$fr/Data/Fellrunner.esp" --plugin "$fr/Actors/Data/FellrunnerActors.esp" \
+  --rest Idle --event attackStart_FRBite --clip AttackBite \
+  --bone Head_M --bone Jaw_M --bone COM_Pelvis_M --bone Chest_M \
+  --bone Toes_L --bone Toes_R --bone Ankle_L --bone Ankle_R \
+  --local frRearSupport:real --local frRearLow0:bool --local frRearLow1:bool \
+  --revision "$new/Data/Meshes/actors/Fellrunner/behaviors/FellrunnerBehavior.hkx" \
+  --revision probe --dll "$lab/HavokLiveEditor.dll" --replay "$lab/replay/Replay.dll"
+```
+
+`--revision probe` is a Fellrunner Bite diagnostic. It adds a BOOL driven by
+`Speed` and a REAL initialized to .75, evaluated to 1.25 at rest and bound to
+`playbackSpeed`. The clip's unbound value is 1. Check `linkedWords` for both
+actors, the measured rate, HitFrame and rollback. Each audit resolves the
+current wrapper's variable addresses, getters, cache, channels and events.
+This extra telemetry uses the 16,384-signal buffer. A dropped signal fails
+the run. See [the measured sequence](../research/README.md#local-variable-insertion-on-17104).
 
 ## Laboratory launcher
 

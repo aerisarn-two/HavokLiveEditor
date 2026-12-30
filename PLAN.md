@@ -1,5 +1,11 @@
 # Havok Live Editor — working plan
 
+**2026-12-30 · [Local variable insertion](research/README.md#local-variable-insertion-on-17104).**
+Mode 20 accepts declared BOOL/REAL additions. One launch, `live-graph-o3e24dsm`:
+109 → 112 → 109 → 111 → 109 links on A, 109 throughout on B. Bound playback
+advanced Bite from step 29 to 24 and restored 29. Next: exercise reverse
+FootIK outputs under controller motion between quiet swaps.
+
 **2026-12-30 · [Live creature revisions](research/README.md#live-creature-revisions-on-17104).**
 Mode 20, `research/live_graph.py`: stage compatible single-owner behaviors
 after a live measurement, discard, install, exercise and restore A with B
