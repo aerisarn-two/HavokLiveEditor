@@ -13,7 +13,7 @@ static class GraphFixture
     // Keep the original rig, character slot order and cache identity. Only
     // the three private files are serialized, always into empty staging.
     public static void Isolate(string project,string character,string behavior,string folder,
-                               string stem,string clip,float rate)
+                               string stem,string clip,float rate,bool probe=false)
     {
         if (!System.Text.RegularExpressions.Regex.IsMatch(stem,@"\Ahlelive[1-6]\z"))
             throw new InvalidDataException("Invalid revision");
@@ -32,9 +32,22 @@ static class GraphFixture
             throw new InvalidDataException("Separate referenced owners require their own contract");
         var root=graph.Graph.m_rootGenerator!;
         var original=root.m_name;
+        var generator=graph.Reachable().OfType<hkbClipGenerator>().Single(x=>x.m_name==clip);
+        if (probe) {
+            // The authored speed stays at 1. Only a working BOOL -> REAL ->
+            // member chain can produce 1.25 instead of the .75 initial value.
+            if (clip!="AttackBite" || generator.m_playbackSpeed!=1 || generator.m_variableBindingSet!=null ||
+                graph.VariableIndex("hleProbeFast")>=0 || graph.VariableIndex("hleProbeRate")>=0)
+                throw new InvalidDataException("Expected unbound Fellrunner Bite");
+            graph.BoolVariable("hleProbeFast");
+            graph.RealVariable("hleProbeRate",.75f);
+            graph.Require<hkbModifierList>("FellrunnerRoot_ML").m_modifiers.Add(
+                graph.Expressions("HLE_RateProbe","hleProbeFast = Speed < 1",
+                                  "hleProbeRate = cond(hleProbeFast,1.25,0.75)"));
+            graph.Bind(generator,"playbackSpeed","hleProbeRate");
+        }
         var before=Write(graph);
         root.m_name=stem+"Root";
-        var generator=graph.Reachable().OfType<hkbClipGenerator>().Single(x=>x.m_name==clip);
         float speed=generator.m_playbackSpeed;
         if (rate!=0) {
             if (!float.IsFinite(rate) || rate<.5f || rate>2f ||
@@ -53,7 +66,7 @@ static class GraphFixture
         Put(stem+"project.hkx",Util.WriteHKX(p.Root,HKXHeader.SkyrimSE()));
         Put(stem+".hkx",Util.WriteHKX(c.Root,HKXHeader.SkyrimSE()));
         Put(stem+"behavior.hkx",bytes);
-        Console.WriteLine(generator.m_playbackSpeed.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Console.WriteLine((probe ? 1.25f : generator.m_playbackSpeed).ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     public static byte[] Reference(byte[] bytes, bool child, bool isolated, string? action=null)
