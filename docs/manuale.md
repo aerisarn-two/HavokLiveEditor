@@ -247,6 +247,11 @@ Su Linux usa `./skyrim-session.sh --slot lab-a …` per un
 del gioco sono condivisi in sola lettura. Per i comandi dall'esterno
 usa il percorso della traccia stampato all'avvio.
 Puoi tarare due creature contemporaneamente con `lab-a` e `lab-b`.
+La griglia 2×2 riserva a ogni slot una finestra senza bordi. `lab-a` e
+`lab-b` preferiscono la riga superiore, `lab-c` e `lab-d` quella inferiore.
+Con **F11** nella finestra attiva passi dalla barra compatta ai pannelli HLE
+e viceversa. Anteponi `SKYRIM_QUADRANT=1` … `4` per scegliere il quadrante
+in ordine di lettura, oppure `SKYRIM_QUADRANT=off` per uscire dalla griglia.
 Per giudicare la fluidità in tempo reale usa una partita esclusiva.
 
 Per i duelli IA il banco privato può [eseguire una prova fra gli scambi](graph-debugger.md#run-a-sandbox-exercise-between-swaps)

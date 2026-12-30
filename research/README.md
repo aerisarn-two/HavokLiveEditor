@@ -1,5 +1,25 @@
 # Runtime evidence — 1.7.104.0 Steam x64
 
+## Tiled Linux labs on 1.7.104
+
+2026-12-30, same PE and Replay as below, no new addresses. KDE Wayland
+with XWayland, primary DP-4 1920×1080, usable 1920×1013. A custom INI of
+960×540 alone produced a 1920-wide game. A temporary preferences mount
+plus matching custom settings produced borderless 896×504 clients.
+`check_slots.py lab-a lab-b` verified both INIs and loader isolation.
+Four simultaneous quadrant leases were distinct; a fifth or a conflicting
+explicit request returned 75. This was a lease check, not four games.
+
+`xwininfo` reported **IsViewable** at `+32+1` (guest PID 204) and
+`+992+1` (172), with both counters advancing, observed together at 575/429.
+`lab-a/live-graph-ucvv6ts0`, DLL `075d2cad`, 1344 draws: Attack2
+34/30/34/40/34, control 34. `lab-b/live-arena-9_ls2aam`, private DLL
+`31878e8c`, accepted a live freeze and rendered 1302 times at the
+checkpoint. Its contact trial was rejected at draw 1391 for a floor seam.
+`SKYRIM_QUADRANT=4` with the previous probe DLL also positioned
+`lab-a/live-graph-5hxw403u` correctly at +992+507, Attack2 34/30/34.
+Only probes rebuilt with the new inspector have the compact overlay.
+
 ## Named Linux labs on 1.7.104
 
 2026-12-30, PE `30af638e`, Replay `d7e619c6`, no new addresses. Workspace

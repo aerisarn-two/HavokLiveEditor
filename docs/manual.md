@@ -294,6 +294,11 @@ On Linux, use `./skyrim-session.sh --slot lab-a …` for a
 [private Wine lab](graph-debugger.md#named-linux-labs). The game archives
 are shared read-only. Connect from the host using the printed trace path.
 Two independent tuning runs can play at once in `lab-a` and `lab-b`.
+Each slot leases a borderless window in a 2×2 grid. `lab-a` and `lab-b`
+prefer the top row, `lab-c` and `lab-d` the bottom row. Press **F11** in
+the focused window to switch between the status line and the HLE panels.
+Prefix the command with `SKYRIM_QUADRANT=1` through `4` to select a cell
+in reading order, or `SKYRIM_QUADRANT=off` to opt out.
 Use an exclusive run to judge real-time smoothness.
 
 For AI encounters a private lab can [run an exercise between swaps](graph-debugger.md#run-a-sandbox-exercise-between-swaps)

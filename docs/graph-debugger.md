@@ -69,6 +69,21 @@ were verified with a graph swap exercise in one and a direct input loop
 in the other. Keep each subject and its control in the same game. Compare
 animation steps across runs; measure real-time frame pacing in isolation.
 
+With `xrandr` and `xprop`, the launcher divides the primary monitor's
+usable area into four cells. Each game gets a borderless 16:9 window.
+`lab-a`, `lab-b`, `lab-c`, `lab-d` prefer top left, top right, bottom left,
+bottom right respectively. Other names and occupied preferences take the
+first free cell. Set `SKYRIM_QUADRANT=1` through `4` before the command to
+require a particular cell (busy returns 75), or `SKYRIM_QUADRANT=off` to
+use the existing profile. The supervisor holds the lease through cleanup.
+The launcher's copy of `SkyrimPrefs.ini` is temporary. `SkyrimCustom.ini`
+alone cannot constrain the game's window size.
+
+Automatic lab views show a status line with slot, project, clip and
+counter. **F11** on the focused window toggles the full HLE panels.
+Rebuild private probes using the current `native/inspector.cpp` to get
+this overlay. The manual locomotion controls retain their full panel.
+
 The companion scripts `skyrim-session.sh`, `native-env.sh` and `debug-skse.sh`
 live at the workspace root. They set up the locks, preserve the slot's
 `WINEPREFIX` and copy the staged plugin into the sandbox before launching

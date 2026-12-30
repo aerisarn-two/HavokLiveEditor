@@ -1,5 +1,10 @@
 # Havok Live Editor — working plan
 
+**2026-12-30 · [Tiled Linux labs](research/README.md#tiled-linux-labs-on-17104).**
+Two simultaneous borderless games verified in the top row, then a pinned
+bottom-right window. Automatic probes use a compact status line. Next:
+exercise the focused panel toggle and a full four-game grid.
+
 **2026-12-30 · [Named Linux labs](research/README.md#named-linux-labs-on-17104).**
 Concurrent two-prefix SKSE loader and controller check passed. Sequential
 game runs validated graph swaps in one slot and direct inputs in another.
