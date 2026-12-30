@@ -1,4 +1,5 @@
 """Linux runtime for a named lab. Enter via the workspace skyrim-session.sh."""
+from contextlib import ExitStack
 from pathlib import Path
 import os
 import pwd
@@ -6,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -66,9 +68,22 @@ def launch(name, command):
     for index in ("projects.json", "projects.bin", "stance.json", "stride-rigs.json", "stride-curves.json"):
         if (OUT / index).is_file() and not os.path.lexists(output / index):
             shutil.copyfile(OUT / index, output / index)
-    args.extend(["--chdir", ROOT, "--", sys.executable, "-B", __file__, "--inside", *command])
-    print(f"Slot {name}: {output}", file=sys.stderr, flush=True)
-    result = subprocess.run(args, env=env, close_fds=True)
+    import slot_view
+    with ExitStack() as stack:
+        view = slot_view.lease(name, stack)
+        env.pop("SKYRIM_VIEW", None)
+        print(f"Slot {name}: {output}", file=sys.stderr, flush=True)
+        if view:
+            number, rect = view
+            env["SKYRIM_VIEW"] = " ".join(map(str, rect))
+            temp = stack.enter_context(TemporaryDirectory(dir=root / "tmp"))
+            prefs = Path(temp) / "SkyrimPrefs.ini"
+            filename = slot_view.preferences(profile, prefs, rect)
+            for path in (profile, PROFILE):
+                args.extend(["--bind", prefs, path / filename])
+            print(f"Quadrant {number}: x y width height = {env['SKYRIM_VIEW']}", file=sys.stderr, flush=True)
+        args.extend(["--chdir", ROOT, "--", sys.executable, "-B", __file__, "--inside", *command])
+        result = subprocess.run(args, env=env, close_fds=True)
     return result.returncode if result.returncode >= 0 else 128 - result.returncode
 
 

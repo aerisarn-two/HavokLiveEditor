@@ -19,6 +19,13 @@ def worker(cell):
     assert subprocess.call(["./skyrim-session.sh", "--slot", "other1" if os.environ["SKYRIM_SLOT"] != "other1"
                             else "other2", "true"], stderr=subprocess.DEVNULL) == 2
     with sandbox() as memory, test_cell(cell=cell), socket.socket(socket.AF_UNIX) as server:
+        rect = tuple(map(int, os.getenv("SKYRIM_VIEW", "").split()))
+        if rect:
+            from slot_view import display
+            for name in ("SkyrimPrefs.ini", "SkyrimCustom.ini"):
+                ini_lines = (PROFILE / name).read_bytes().splitlines()
+                for key, value in display(rect).items():
+                    assert f"{key}={value}".encode() in ini_lines, (name, key)
         memory[4:4+len(cell)] = cell.encode()
         assert (GAME / EXE.name).samefile(EXE)
         stock = next((GAME / "Data").glob("*.bsa"))
@@ -38,7 +45,7 @@ def worker(cell):
         server.bind(str(path))
         server.listen()
         server.settimeout(45)
-        print(json.dumps(dict(path=str(host_path(path)), prefix=str(prefix),
+        print(json.dumps(dict(path=str(host_path(path)), prefix=str(prefix), view=rect,
                               pidns=os.readlink("/proc/self/ns/pid"))), flush=True)
         if not sys.stdin.readline():
             return  # Parent failed before the barrier. Unwind both contexts.
@@ -73,6 +80,12 @@ def check(a, b):
                 ready.unregister(key.fileobj)
         for field in ("prefix", "pidns", "path"):
             assert len({lab[field] for lab in labs.values()}) == 2, field
+        first, second = [lab["view"] for lab in labs.values()]
+        if first or second:
+            x, y, w, h = first
+            x2, y2, width, height = second
+            assert w*9 == h*16 and (w, h) == (width, height)
+            assert abs(x-x2) >= w or abs(y-y2) >= h
         for args in ([], ["--slot", a], ["--slot", b]):
             assert subprocess.call([wrapper, "--try", *args, "true"], cwd=ROOT) == 75
         for cell, p in zip(cells, workers):

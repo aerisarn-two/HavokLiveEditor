@@ -3,6 +3,7 @@ import argparse
 from contextlib import contextmanager
 import json
 import math
+import os
 from pathlib import Path
 import re
 import struct
@@ -17,15 +18,17 @@ def test_cell(loose=False, *, cell="WhiterunBanneredMare", gait=False, fixed_ste
     ini = folder / "SkyrimCustom.ini"
     require(not any(f.name.lower() == ini.name.lower() for f in folder.iterdir()),
             "Existing SkyrimCustom.ini: use --manual for an interactive session")
+    display = "bFull Screen=0\nbBorderless=0\niSize W=960\niSize H=540"
+    if os.getenv("SKYRIM_SLOT") and os.getenv("SKYRIM_VIEW"):
+        from slot_view import display as view_settings
+        values = view_settings(tuple(map(int, os.environ["SKYRIM_VIEW"].split())))
+        display = "\n".join(f"{key}={value}" for key, value in values.items())
     settings = f"""[General]
 sStartingCell={cell}
 sIntroSequence=
 bAlwaysActive=1
 [Display]
-bFull Screen=0
-bBorderless=0
-iSize W=960
-iSize H=540
+{display}
 [MAIN]
 bSaveOnTravel=0
 bSaveOnWait=0
