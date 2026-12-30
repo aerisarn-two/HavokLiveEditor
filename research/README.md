@@ -31,6 +31,28 @@ Replay both suites (14 tests including corrupted bindings, cache and getter):
 `HLE_LIVE_TRACE=build/havok-live/live-graph-ggihn981/trace.json HLE_LOCAL_TRACE=build/havok-live/live-graph-o3e24dsm/trace.json python3 -B -m unittest discover -s HavokLiveEditor/research -p test_live_graph.py`.
 The 88 graph tests also passed.
 
+## Fellrunner arena telemetry on 1.7.104
+
+2026-12-30. `Fellrunner/live_duel.py` joins newline-complete camera poses,
+floor grids, health/target, guard/reaction flags and world nodes by draw.
+Replayed `shield-yk43n9g8` (`foot82`, `ff91e98b`): all 3,752 pairs of
+skinned foot minima agree with batch analysis, including −.49143 at 373.
+Rejected nine low intervals, four unsupported stops and a guard restart.
+`moveStop` arrived at speed 53 on a straight path. `foot83` (`5c37319b`)
+`shield-6nxgnkf0` recorded 3,473 live draws. No suspended guard stops,
+but restart after reverse dipped to −.606 on 960 and −.403 on 969.
+Pivot exit 1726–1729 peaked at 8.30. Only three of nine right-foot rays
+hit during stagger [3054,3068); unresolved, not evidence of penetration.
+Next: check restart support and direct vertex rays in the arena.
+
+Private `Fellrunner/playtest.py` and `playtest.cpp`, offline verification:
+AE ID 40500 +74A4C0 is `88 0D C0 A7 AF 02 C3`: stores CL at +3244C86
+(404238), not DL. Use a static boolean setter and read back the flag.
+RemoveFromFaction 37688 +69DF90, StartCombat 38561 +6C93B0, Resurrect
+37321 +678560. Pinned PE and database, CSV cross-check, plugin compiled.
+Follow NPC 800 → PACK 801, SNAM 00000DB1. The interactive test and the
+user verdict are pending. It is not part of the automatic arena.
+
 ## Live creature revisions on 1.7.104
 
 2026-12-30. [Launcher and contract](../docs/graph-debugger.md#live-creature-revisions).
