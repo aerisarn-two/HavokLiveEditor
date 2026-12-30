@@ -112,6 +112,7 @@ namespace {
     // indices and old generations must remain valid until the trace closes.
     struct Live {
         string project,rest,input,path;
+        unordered_map<string,int> locals;
         unsigned rounds{},span{},revision{},next{},deadline{},generation{},peerGeneration{};
         int binding=-1;
         bool sync{},byState{};
@@ -177,10 +178,29 @@ namespace {
         return input.peek()==EOF;
     }
 
+    // Each private DB is linked independently. Preserve the baseline as an
+    // ordered subsequence; only explicitly declared scalar locals can intervene.
+    bool liveVariables(const File& file)
+    {
+        const auto& base=files[1];
+        if (file.vars.size()>256 || file.vars.size()!=file.types.size()) return false;
+        size_t j=0;
+        for (size_t i=0;i<file.vars.size();++i) {
+            const auto& name=file.vars[i];
+            if (j<base.vars.size() && name==base.vars[j]) {
+                if (file.types[i]!=base.types[j++]) return false;
+            } else {
+                auto it=live.locals.find(name);
+                if (it==live.locals.end() || file.types[i]!=it->second || ranges::count(file.vars,name)!=1)
+                    return false;
+            }
+        }
+        return j==base.vars.size();
+    }
+
     bool liveLayout(const File& file,const vector<Source>& nodes)
     {
-        if (file.offsets.size()<2 || file.events!=files[1].events || file.vars!=files[1].vars ||
-            file.types!=files[1].types || file.vars.size()>256) return false;
+        if (file.offsets.size()<2 || file.events!=files[1].events || !liveVariables(file)) return false;
         unsigned quiet=0;
         for (auto& [delta,id]:file.offsets) {
             const auto& node=nodes[id];
@@ -200,6 +220,14 @@ namespace {
         if (files.size()!=2 || !getline(input,live.project) || !getline(input,live.rest) ||
             !getline(input,live.input) || !(input>>live.binding>>live.rounds>>live.span>>live.byState)) return false;
         auto& f=files[1];
+        string name;
+        while (input>>name) {
+            int type;
+            if (!(input>>type) || (type!=0 && type!=4) || name.size()>63 || live.locals.size()>=32 ||
+                ranges::any_of(f.vars,[&](auto& v){ return !_stricmp(v.c_str(),name.c_str()); }) ||
+                !live.locals.emplace(name,type).second) return false;
+        }
+        if (!input.eof()) return false;
         live.sync=ranges::find(f.vars,"bIsSynced")!=f.vars.end();
         return live.project.starts_with("actors\\") && live.project.ends_with(".hkx") &&
             live.project.find_first_of(":/")==string::npos && live.project.find("..")==string::npos &&
@@ -347,16 +375,32 @@ namespace {
             return true;
         };
         const auto data=g->data.get(), prior=previous->data.get();
+        const auto& outgoing=capture->smoke==liveGraph ? files[owner(previous)] : file;
         if (!matches(strings->eventNames,file.events) || !matches(strings->variableNames,file.vars) ||
-            !matches(prior->stringData->eventNames,file.events) || !matches(prior->stringData->variableNames,file.vars) ||
-            data->variableInfos.size()!=file.types.size() || prior->variableInfos.size()!=file.types.size() ||
+            !matches(prior->stringData->eventNames,file.events) || !matches(prior->stringData->variableNames,outgoing.vars) ||
+            data->variableInfos.size()!=file.types.size() || prior->variableInfos.size()!=outgoing.types.size() ||
             data->eventInfos.size()!=file.events.size() || prior->eventInfos.size()!=file.events.size() ||
             data->characterPropertyInfos.size()!=prior->characterPropertyInfos.size() ||
             strings->characterPropertyNames.size()!=data->characterPropertyInfos.size() ||
             prior->stringData->characterPropertyNames.size()!=data->characterPropertyInfos.size()) return false;
-        for (int i=0;i<data->variableInfos.size();++i)
-            if (data->variableInfos[i].m_type.get()!=file.types[i] ||
-                memcmp(&data->variableInfos[i],&prior->variableInfos[i],5)) return false;
+        auto validTypes=[](const auto* d,const File& f) {
+            for (int i=0;i<d->variableInfos.size();++i) {
+                const auto& v=d->variableInfos[i];
+                if (v.m_type.get()!=f.types[i]) return false;
+                if (live.locals.contains(f.vars[i]) && (v.m_role.m_role.get() || v.m_role.m_flags.get()))
+                    return false;
+            }
+            return true;
+        };
+        if (!validTypes(data,file) || !validTypes(prior,outgoing)) return false;
+        // Same indices on the normal path. In the opt-in lab check metadata by
+        // name on both install and rollback. Never transfer words or quad slots.
+        for (int i=0;i<data->variableInfos.size();++i) {
+            if (live.locals.contains(file.vars[i])) continue;
+            const auto j=live.locals.empty() ? i : int(ranges::find(outgoing.vars,file.vars[i])-outgoing.vars.begin());
+            if (j>=prior->variableInfos.size() || memcmp(&data->variableInfos[i],&prior->variableInfos[j],5))
+                return false;
+        }
         for (int i=0;i<data->eventInfos.size();++i)
             if (data->eventInfos[i].m_flags.get()!=prior->eventInfos[i].m_flags.get()) return false;
         for (int i=0;i<data->characterPropertyInfos.size();++i) {
@@ -925,7 +969,9 @@ unsigned worldSample(RE::Actor& actor,int phase)
 void audit(RE::Actor& actor)
 {
     Manager manager;
-    if (!enabled || (!transfersBlend(capture->smoke) && !isCourse(capture->smoke)) ||
+    if (!enabled) return;
+    const bool extended=capture->smoke==liveGraph && !live.locals.empty();
+    if ((!extended && !transfersBlend(capture->smoke) && !isCourse(capture->smoke)) ||
         !actor.GetAnimationGraphManagerImpl(manager) || !manager) return;
     RE::BSSpinLockGuard lock(manager->GetRuntimeData().updateLock);
     if (manager->graphs.size()!=1) return;
@@ -942,8 +988,9 @@ void audit(RE::Actor& actor)
     const auto& words=g->variableValueSet->m_wordVariableValues;
     const auto& data=*g->data;
     const auto db=w->projectDBData;
-    if (words.size()!=76 || !words.data() || data.variableInfos.size()!=76 ||
-        data.stringData->variableNames.size()!=76 || data.eventInfos.size()!=141 ||
+    const int count=extended ? int(files[id].vars.size()) : 76;
+    if (words.size()!=count || !words.data() || data.variableInfos.size()!=count ||
+        data.stringData->variableNames.size()!=count || data.eventInfos.size()!=(extended ? int(files[id].events.size()) : 141) ||
         data.characterPropertyInfos.size()!=data.stringData->characterPropertyNames.size()) return;
     auto index=[&](const RE::hkbVariableValue* value) {
         if (!value) return -1;
@@ -1021,7 +1068,7 @@ void audit(RE::Actor& actor)
         } else return;
         emit(actorRead,name.c_str(),i,field<int>(&words[i]),value,float(type),ok);
     };
-    const int jump=index(address(w,RE::BSFixedString("bInJumpState")));
+    const int jump=extended ? -1 : index(address(w,RE::BSFixedString("bInJumpState")));
     if (jump>=0) probe(jump);
     for (int i=0;i<words.size();++i) if (i!=jump) probe(i);
     snapshot(cacheAfter);
@@ -1220,6 +1267,12 @@ void liveUpdate(uint32_t peer)
         const auto ref=RE::TESForm::LookupByID(subject.load());
         if (!ref || field<uintptr_t>(ref)!=REL::ID(207886).address()) return fail("Subject lost");
         if (phase==Live::baseline || phase==Live::play || phase==Live::replay) {
+            if (!live.locals.empty()) {
+                auto other=RE::TESForm::LookupByID(peer);
+                if (!other || field<uintptr_t>(other)!=REL::ID(207886).address()) return fail("Peer lost");
+                audit(*static_cast<RE::Actor*>(ref));
+                audit(*static_cast<RE::Actor*>(other));
+            }
             animation::replay(subject,live.input.c_str());
             animation::replay(peer,live.input.c_str());
             live.next=tick+live.span;
