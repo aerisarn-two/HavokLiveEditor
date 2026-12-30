@@ -50,6 +50,31 @@ invalidates its identity even when graph recording is off.
 
 ## Live creature revisions
 
+### Direct numerical tuning
+
+Prefer a direct loop during **any** running exercise. The sandbox adapter
+in `native/live_inputs.h` is independent of the action and rig. Prepare
+private, unbound REAL inputs in the authoring graph and verify their types,
+names and consumers before starting. On the game thread, construct one
+`calibration::LiveInputs<N>` per subject and graph generation with the
+allowed names, ranges and maximum increments. Supply fresh identity and
+draw, eligibility, actor getter and setter, and a policy returning the
+target array from the current values and latest measurement.
+
+The policy can track an error, hold a manual target, return the current
+values to freeze, or return `initial()` to roll back gradually. With
+eligibility false the loop still checks ownership and values but never
+writes. Stop using a loop on any error. Reject duplicate or stale draws,
+changed actors, generations, unexpected values and failed readback. A
+partial write attempts rollback; `rollbackFailed` invalidates the run.
+Check the effect on the next pose or event and the unchanged control.
+Freeze and measure again before persisting the chosen defaults. A live
+setter receipt alone does not establish a successful correction.
+
+This is a fixture API. The exercise supplies the sensor and decides which
+inputs are meaningful for gait, turning, swimming, recovery, idles or
+attacks. Structural changes still use a quiescent manager swap.
+
 `research/live_graph.py` is the development **sandbox** launcher (AE 1.7.104).
 Build with `bash HavokLiveEditor/build.sh` when the shared build is free.
 From the workspace, run the stock horse trial with an empty data directory:

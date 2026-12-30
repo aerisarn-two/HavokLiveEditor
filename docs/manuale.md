@@ -238,6 +238,10 @@ con `--local`, ad esempio `--local labWeight:real`. Il laboratorio verifica
 gli indici spostati su entrambi gli attori e al ripristino. Ogni grafo parte
 dai propri valori. Per altre modifiche ai simboli occorre una nuova baseline.
 
+Per la taratura numerica di ogni azione preferisci il [ciclo diretto del laboratorio](graph-debugger.md#direct-numerical-tuning).
+Misura, correggi un ingresso locale entro i limiti e verifica il risultato
+successivo mentre l'azione prosegue. Fissa i valori per il confronto finale.
+
 Per i duelli IA il banco privato può [eseguire una prova fra gli scambi](graph-debugger.md#run-a-sandbox-exercise-between-swaps)
 con un avversario distinto dal controllo. Attendi la fine dello scontro e il
 ritorno a riposo del soggetto. Il comando standard ripete un evento sulla coppia.

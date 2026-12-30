@@ -1,5 +1,22 @@
 # Runtime evidence — 1.7.104.0 Steam x64
 
+## Direct inputs on 1.7.104
+
+2026-12-30. `live-arena-eht3te7x`, PE `30af638e`, private exercise DLL
+`523eb00c05176f96f7663526acc1880f704f4e9c156c03a0eb74c65f5e6d8f81`.
+One encounter [143,6902), FF000805 G17, FF000808 G18 control, FF000810
+opponent. Three authored REAL inputs. Nine manual ramp steps plus two
+automatic adjustments at 4154 and 4351. On 486–488 the first value read
+.257/.269/.280 on A, .245 throughout on B. No manager swap. Direct sensor
+and independent reconstruction agreed within .0001. The input changes
+were consumed during the action; foot slip still failed in turns.
+
+`native/live_inputs.h` extracts the bounded update from that private
+prototype. Test separately with `c++ -std=c++20 research/test_live_inputs.cpp`
+and run the resulting executable. Covers ramp, hold, reversal, invalid
+values, actor/generation changes, stale draw and partial failure. Next:
+exercise the extracted helper on another motion sensor.
+
 ## Open AI exercises on 1.7.104
 
 2026-12-30. `live-arena-tdag_0_8/trace.json`, PE `30af638e`, private

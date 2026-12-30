@@ -1,5 +1,10 @@
 # Havok Live Editor — working plan
 
+**2026-12-30 · [Direct inputs](research/README.md#direct-inputs-on-17104).**
+Prefer a bounded actor-local feedback loop for numerical tuning across
+activities. Validate each exercise's own sensor and response. Use a
+quiescent swap when the graph structure changes.
+
 **2026-12-30 · [Open AI exercises](research/README.md#open-ai-exercises-on-17104).**
 Mode 20: three edits, three restores, seven encounters and a baseline
 `finish` in one game. Preserve rendering during decisions. Next: use

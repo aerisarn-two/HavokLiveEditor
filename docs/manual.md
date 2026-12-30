@@ -286,6 +286,10 @@ with `--local`, e.g. `--local labWeight:real`. The lab checks shifted
 indices on both actors and after restoration. New graphs start with their
 own values. Other symbol changes still require a separate baseline.
 
+For numerical tuning in any action, prefer the [direct sandbox loop](graph-debugger.md#direct-numerical-tuning).
+Measure, update a bounded actor-local input and check the next result
+while the action continues. Freeze values before the final comparison.
+
 For AI encounters a private lab can [run an exercise between swaps](graph-debugger.md#run-a-sandbox-exercise-between-swaps)
 with a separate opponent. Wait for combat to end and the subject to settle
 before switching. The ordinary paired command still plays one named input.
