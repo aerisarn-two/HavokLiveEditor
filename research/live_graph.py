@@ -1,11 +1,13 @@
 """Live isolated behavior revisions in the HLE two-actor sandbox, AE 1.7.104."""
 import argparse
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import itertools
 import json
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import statistics
 import struct
@@ -18,7 +20,7 @@ import actors
 import contact
 from animation_write import AnimationWriter
 from event_write import archive, digest, physical, overrides
-from graph_trace import Graph, check_capture, project_index, sources
+from graph_trace import Graph, check_capture, project_index, sources, variables
 from preview import (CAPACITY, CONTACT, EVENT, EVENTS, GAME, GRAPH, GRAPH_FRAME, GRAPH_NODE,
                      GRAPH_STRIDE, MARKER, MOTION, OUT, POSE, REPLAY, RIGS, STRIDE, SUPPORT,
                      SUPPORTS, TRIAL)
@@ -56,12 +58,68 @@ def contract(graph,rest,action,event,state=None):
     return (choice["id"],choice["name"]),clip(graph,action)
 
 
-def compatible(stock,new):
+def local_types(base,declarations):
+    from graph_sync import CHANNELS, PREPARE
+    reserved={s.casefold() for s in (*CHANNELS,*PREPARE,*base["events"],"bIsSynced",
+              *(v["name"] for key in ("variables","properties") for v in base[key]))}
+    allowed={}
+    require(len(declarations)<=32,"Too many local variables")
+    for spec in declarations:
+        name,_,kind=spec.partition(":")
+        require(re.fullmatch(r"[a-z]{2,12}[A-Z][A-Za-z0-9_]*",name) and len(name)<=63 and
+                name.casefold() not in reserved and kind in ("bool","real"),"Invalid local variable: "+spec)
+        allowed[name]=0 if kind=="bool" else 4
+        reserved.add(name.casefold())
+    return allowed
+
+
+def variable_bindings(g):
+    links=Counter()
+    for n in g["nodes"]:
+        name="<root>" if n["offset"]==g["root"] else n["name"]
+        def link(member,i):
+            require(0<=i<len(g["variables"]),"Unresolved live binding")
+            links[n["type"],name,member,g["variables"][i]["name"]]+=1
+        for b in n["bindings"] or []:
+            if b["kind"]==0: link(b["member"],b["variable"])
+        if n["type"]=="hkbStateMachine" and (i:=n["details"]["syncVariable"])!=-1:
+            link("<sync>",i)
+    return links
+
+
+def check_symbols(base,candidate,allowed=None):
+    for key in ("events","eventFlags","properties"):
+        require(base[key]==candidate[key],"Incompatible graph symbols: changed "+key)
+    old,new=base["variables"],candidate["variables"]
+    if allowed:
+        extras=[v for v in new if v["name"] in allowed]
+        require(len(new)<=256 and len({v["name"].casefold() for v in new})==len(new) and
+                all(v["type"]==allowed[v["name"]] and not v["role"] and not v["flags"] for v in extras)
+                and [v for v in new if v["name"] not in allowed]==old,"Incompatible graph symbols: local schema")
+        before,after=variable_bindings(base),variable_bindings(candidate)
+        require(before<=after and all(k[3] in allowed and k[2]!="<sync>" for k in after-before),
+                "Changed existing binding or synchronization")
+        return
+    if old==new: return
+    before={v["name"]:i for i,v in enumerate(old)}
+    after={v["name"]:i for i,v in enumerate(new)}
+    changes=[]
+    for name,i in after.items():
+        if name not in before: changes.append(f"+{name}@{i}")
+        elif old[before[name]]!=new[i]: changes.append(f"changed {name}@{i}")
+    changes.extend(f"-{name}@{i}" for name,i in before.items() if name not in after)
+    moved=[f"{name} {i}->{after[name]}" for name,i in before.items()
+           if name in after and after[name]!=i]
+    raise RuntimeError(f"Incompatible graph symbols: variables {len(old)}->{len(new)}, "
+                       f"{len(moved)} shifted; "+", ".join(changes[:6]+moved[:3]))
+
+
+def compatible(stock,new,allowed=None):
     a,b=stock["graphs"][0],new["graphs"][0]
     require(len(new["graphs"])==len(stock["graphs"])==1 and not new["references"],"Unexpected owner")
     require(stock["rig"]==new["rig"] and stock["hashes"][stock["rig"]]==new["hashes"][new["rig"]]
             and stock["slots"]==new["slots"] and all(s["available"] for s in new["slots"]),"Changed rig/slots")
-    require(all(a[key]==b[key] for key in ("events","eventFlags","variables","properties")),"Changed symbols")
+    check_symbols(a,b,allowed)
     def clips(g):
         return sorted((n["name"],n["details"]["asset"],n["details"]["binding"]["slots"])
                       for n in g["nodes"] if n["type"]=="hkbClipGenerator")
@@ -75,6 +133,7 @@ class Live(Graph):
         self.clock=False
         self.base=dict(form=options.actor,project=self.project)
         self.revisions=[]
+        self.allowed=local_types(self.files[0],options.local)
         self.bindings=contract(self.files[0],options.rest,options.clip,options.event,options.state)
         self.trigger=hit_time(self.files[0],options.clip)
         require(len(self.files)==1 and self.project.casefold() not in ("defaultmale","defaultfemale","firstperson"),
@@ -94,7 +153,8 @@ class Live(Graph):
         project=self.manifest["project"].removeprefix("meshes/").replace("/","\\")
         rest=self.bindings[0] if opt.state is None else opt.state
         (GAME/"hle-live.txt").write_text(f"{project}\n{opt.rest}\n{opt.event}\n"
-            f"{rest} {len(opt.revision)} {opt.span} {int(opt.state is not None)}\n")
+            f"{rest} {len(opt.revision)} {opt.span} {int(opt.state is not None)}\n"+
+            "".join(f"{name} {kind}\n" for name,kind in self.allowed.items()))
         dll=GAME/"Data/SKSE/Plugins/HavokLiveEditor.dll"
         if opt.dll:
             require(dll.is_symlink(),"Expected sandbox DLL link")
@@ -141,6 +201,8 @@ class Live(Graph):
         if request.lower().endswith(".hkx"):
             source=Path(request)
             rate="0"
+        elif request=="probe":
+            rate=request
         elif request.startswith("hit:"):
             target=int(request[4:])
             require(self.trigger and measurement.get("hitStep") and target>0,"Missing live HitFrame")
@@ -163,7 +225,7 @@ class Live(Graph):
         loose=overrides(GAME/"Data")
         require(not assets.keys() & loose.keys(),"Revision already linked")
         new=project_index(project,loose|{k:str(v) for k,v in assets.items()})
-        compatible(self.stock,new)
+        compatible(self.stock,new,self.allowed)
         graph,=new["graphs"]
         require(contract(graph,opt.rest,opt.clip,opt.event,opt.state)==self.bindings and
                 next(n for n in graph["nodes"] if n["offset"]==graph["root"])["name"]==stem+"Root",
@@ -252,9 +314,70 @@ class Live(Graph):
         debug=super().decode(session)
         debug["builds"].update(self.hashes)
         debug.update(revisions=self.revisions,input=self.options.event,clip=self.options.clip,
+                     local=self.options.local,
                      expected=len(self.options.revision),rest=self.options.rest,restState=self.options.state,
                      markers=self.options.bone)
         return debug
+
+
+def check_local_links(trace,actor,frames):
+    """Audit the active manager just before each action, including the peer."""
+    from graph_sync import CHANNELS
+    signals=[s for s in trace["signals"] if s["actor"]==actor]
+    headers=[s for s in signals if s["kind"]=="auditHeader"]
+    inputs=[s for s in signals if s["kind"]=="event" and s["name"]==trace["input"] and s["before"]!=s["after"]]
+    require(len(headers)==len(inputs)==2*trace["expected"]+1,"Missing live variable audit")
+    counts=[]
+    for header,event in zip(headers,inputs):
+        draw,owner=header["draw"],header["owner"]
+        graph=trace["files"][owner-1]
+        table=graph["variables"]
+        ids={v["name"].casefold():i for i,v in enumerate(table)}
+        require(header["before"]==1 and header["after"]==len(table) and header["order"]<event["order"] and
+                0<=event["draw"]-draw<=5 and owner==event["owner"] and
+                any(f["owner"]==owner and abs(f["draw"]-draw)<=1 for f in frames),"Stale live manager")
+        def rows(kind):
+            return [s for s in signals if s["kind"]==kind and s["draw"]==draw and s["owner"]==owner
+                    and s["clone"]==header["clone"]]
+        links=sorted(rows("variableLink"),key=lambda r:r["key"])
+        require(len(links)==len(table) and all(
+            r["name"].casefold()==v["name"].casefold() and r["key"]==r["after"]==i and
+            (r["before"],r["phase"],r["weight"])==(v["type"],v["role"],v["flags"])
+            for i,(r,v) in enumerate(zip(links,table))),"Misdirected variable word")
+        events=sorted(rows("eventLink"),key=lambda r:r["key"])
+        require(len(events)==len(graph["events"])==header["phase"] and all(
+            r["key"]==i and r["after"]==1 and r["before"]==graph["eventFlags"][i] and
+            r["name"].casefold()==graph["events"][i].casefold() for i,r in enumerate(events)),
+            "Changed event lookup")
+        reads=rows("actorRead")
+        require(sorted(r["key"] for r in reads)==[i for i,v in enumerate(table) if v["type"] in (0,3,4)]
+                and all(r["weight"]==1 and r["key"]==ids[r["name"].casefold()] and
+                        r["phase"]==table[r["key"]]["type"] and
+                        r["after"]==(bool(r["before"]) if r["phase"]==0 else r["before"]) for r in reads),
+                "Wrong live actor getter")
+        xyz=rows("vectorRead")
+        require([(r["key"],r["phase"]) for r in xyz]==[(i,axis) for i,v in enumerate(table)
+                if v["type"]==7 for axis in range(3)] and all(
+                r["weight"]==1 and r["key"]==ids[r["name"].casefold()] and r["before"]==r["after"]
+                for r in xyz),"Wrong vector lookup")
+        def cache(kind):
+            entries=rows(kind)
+            result={r["name"].casefold():r["key"] for r in entries}
+            require(len(result)==len(entries) and all(i==ids.get(k,-1) for k,i in result.items()),
+                    "Stale live variable cache")
+            return result
+        initial,final=cache("cacheLink"),cache("cacheAfter")
+        require(len(initial)==header["key"] and initial.items()<=final.items() and final,
+            "Stale live variable cache")
+        channels=rows("channelLink")
+        expected={k.casefold():v[0] for k,v in CHANNELS.items() if k.casefold() in ids}
+        require(len(channels)==len(expected)==header["weight"] and all(
+            not r["before"] and r["weight"]==1 and r["phase"]==ids[r["name"].casefold()] and
+            r["key"]==expected[r["name"].casefold()]
+            for r in channels) and {r["name"].casefold() for r in channels}==set(expected),
+            "Misdirected channel")
+        counts.append(len(links))
+    return counts
 
 
 def verify(data):
@@ -269,10 +392,10 @@ def verify(data):
             [(a,key,1,attached,owner) for i in range(count) for key,attached,owner in
              [(200,0,1),(270,1,i+2),(500,1,1)]],f"Unexpected swap receipts: {changes}")
     base,*private=trace["files"]
+    allowed=local_types(base,trace.get("local",[]))
     for spec,file in zip(trace["revisions"],private):
         require(spec["hashes"].get(file["path"])==file["hash"],"Different private behavior")
-        require(all(file[k]==base[k] for k in ("events","eventFlags","variables","properties")),
-                "Incompatible graph symbols")
+        check_symbols(base,file,allowed)
     index=sources(trace)
     receipts=[tag["seq"] for tag in data["tags"] if tag["tag"].casefold()=="hitframe"]
     poses={p["seq"]:p for p in data["poses"]}
@@ -301,6 +424,13 @@ def verify(data):
             if markers:
                 require(all(f["seq"] in poses and poses[f["seq"]]["direct"]==(1<<len(markers))-1
                             for f in rows[:-1]),"Missing world marker")
+            if owner>1 and trace["revisions"][owner-2]["request"]=="probe":
+                probe=[variables(trace,f) for f in rows]
+                graph=trace["files"][owner-1]
+                require(("hkbClipGenerator",trace["clip"],"playbackSpeed","hleProbeRate") in variable_bindings(graph)
+                        and trace["revisions"][owner-2]["rate"]==1.25 and len(probe)>10 and
+                        all(v["hleProbeFast"] and v["hleProbeRate"]==1.25 for v in probe[5:]),
+                        "Local playback probe inactive")
         if actor==a:
             for i,revision in enumerate(trace["revisions"]):
                 discard,install,restore=changes[3*i:3*i+3]
@@ -355,6 +485,7 @@ def verify(data):
         wanted=[baseline]+[x for r in trace["revisions"] for x in (r["rate"] if actor==a else baseline,baseline)]
         require(all(abs(x-y)<.01 for x,y in zip(rates,wanted)),f"Unexpected rate: {rates} vs {wanted}")
         measures[actor]=dict(generations=[g for g,_ in gens],rates=rates,hitSteps=contacts)
+        if allowed: measures[actor]["linkedWords"]=check_local_links(trace,actor,frames)
         if markers: measures[actor]["worldExcursion"]=motion
     require(sorted(used)==sorted(receipts),"Unattributed or duplicate HitFrame")
     require(measures[a]["rates"][::2]==measures[b]["rates"][::2],"Peer baseline mismatch")
@@ -377,10 +508,14 @@ def main():
     parser.add_argument("--clip",required=True)
     parser.add_argument("--bone",action="append",default=[],help="World-space marker, up to eight")
     parser.add_argument("--span",type=int,default=125)
-    parser.add_argument("--revision",action="append",required=True,help="Behavior HKX, clip rate, or hit:N (60 Hz steps)")
+    parser.add_argument("--revision",action="append",required=True,help="Behavior HKX, clip rate, hit:N, or Fellrunner probe")
+    parser.add_argument("--local",action="append",default=[],help="Allow an added project-local scalar Name:bool or Name:real")
     parser.add_argument("--dll",type=Path)
     parser.add_argument("--replay",type=Path,default=REPLAY)
     opt=parser.parse_args()
+    if "probe" in opt.revision:
+        require(opt.project=="FellrunnerProject" and opt.clip=="AttackBite","Expected Fellrunner Bite")
+        opt.local.extend(["hleProbeFast:bool","hleProbeRate:real"])
     require(len(set(opt.bone))==len(opt.bone)<=8 and all(0<len(b.encode())<64 for b in opt.bone),
             "Expected up to eight distinct markers")
     opt.state=None
