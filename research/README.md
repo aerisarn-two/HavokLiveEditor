@@ -1,5 +1,39 @@
 # Runtime evidence — 1.7.104.0 Steam x64
 
+## Profiled numerical tuning on 1.7.104
+
+2026-12-30. Same PE, no new addresses. Private adapter, slot `hoarvor`,
+`hoarvor-alert-207finm3`, DLL `e4d901f8`, source behavior `e67f513b`,
+preview `89b86235`. Replay `f4b4b739` reproduced the staged preview and
+receipt byte hash after adding consumer readback. The standalone C++20
+test covers the additional first-sample guard. See
+[profile format and adapter contract](../docs/graph-debugger.md#exposing-graph-constants-for-a-live-exercise).
+
+- A FF000800, B FF00080B. Serial 1 set existing gather/cross to 11/.4.
+  Serial 2 ramped BrakeToPivot .45→.32 s. Reject this trial: the lowest
+  foot reached +.940 on the diagonal, unsupported at draws 434–436.
+  Variable readback does not establish a change in transition duration.
+- Serial 3 restored .45 and changed braking magnitude .25→.21 and lead
+  6→12, plant floor .06. Serial 4 froze the loop. Control preserved
+  6/1 and .25/6/.06/.45 throughout. The **consumer** stride weight
+  stepped .751→.541→.331→.121→.060 across each reversal, at draws
+  2450–2454 and 6329–6333. At fixed values [1293,6646), independent NIF
+  replay measured 27,013 loaded foot pairs, peak horizontal slip 3.680
+  (left rear, draw 2453), peak local step 5.758, root step 1.576 or less,
+  lowest foot range −.441 to +.495. Zero unsupported or missing draws.
+  Earlier `hoarvor-alert-lq83fn8r` measured 4.346 at this handoff.
+  After the startup sample limit keep the player request-2 path into
+  `motion::attach` alive: otherwise finish sets done but never queues the
+  camera switch. Serial 5 returned normally at draw 6647, zero dropped.
+- `chosen.json` → `candidate.hkx` `1da6b5ea` retained the ordinary
+  assignment and no preview symbols. Existing project inputs are outside
+  this profile and must be transferred separately. The production selection
+  test caught partial stride at the lateral MOVT ceiling of 15, despite
+  passing the slip check. Test steady gaits separately. This was calibration,
+  not cold release evidence. Direct child weight passed HKX round trip
+  only. Stale source, duplicate names, wrong literal, existing binding,
+  parametric axis and out-of-range value were rejected before output.
+
 ## Tiled Linux labs on 1.7.104
 
 2026-12-30, same PE and Replay as below, no new addresses. KDE Wayland

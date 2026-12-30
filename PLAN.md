@@ -1,5 +1,12 @@
 # Havok Live Editor — working plan
 
+**2026-12-30 · [Profiled numerical tuning](research/README.md#profiled-numerical-tuning-on-17104).**
+Replay can instrument expression literals, transition durations and direct
+blend weights, then bake a held revision from the source HKX. The Hoarvor
+lab measured two braking reversals after live edits. Next: isolate the
+duration consumer with identical incoming poses and test a direct layer
+weight on a visible, unmasked child.
+
 **2026-12-30 · [Tiled Linux labs](research/README.md#tiled-linux-labs-on-17104).**
 Two simultaneous borderless games verified in the top row, then a pinned
 bottom-right window. Automatic probes use a compact status line. Next:
