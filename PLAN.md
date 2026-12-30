@@ -1,5 +1,10 @@
 # Havok Live Editor — working plan
 
+**2026-12-30 · [Open AI exercises](research/README.md#open-ai-exercises-on-17104).**
+Mode 20: three edits, three restores, seven encounters and a baseline
+`finish` in one game. Preserve rendering during decisions. Next: use
+actor-local REAL inputs for continuous tuning inside an encounter.
+
 **2026-12-30 · [Local variable insertion](research/README.md#local-variable-insertion-on-17104).**
 Mode 20 accepts declared BOOL/REAL additions. One launch, `live-graph-o3e24dsm`:
 109 → 112 → 109 → 111 → 109 links on A, 109 throughout on B. Bound playback

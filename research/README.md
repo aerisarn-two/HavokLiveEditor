@@ -1,5 +1,26 @@
 # Runtime evidence — 1.7.104.0 Steam x64
 
+## Open AI exercises on 1.7.104
+
+2026-12-30. `live-arena-tdag_0_8/trace.json`, PE `30af638e`, private
+exercise DLL `a92cf22f0415d06e4f3c901ca76c430cbfb78c42750484044f67d254f8bd31d4`,
+Replay `d7e619c6`, no new addresses. The driver stopped after three edits
+out of six allowed, returning `finish` on the original project after replay.
+The subject FF000810 used G17/20/21/22/23/24/25. Discard, attach and
+restore: 952/977/1829, 2667/2692/3570, 4371/4396/5208. Control FF000815
+remained on G18. Independent opponent FF00081D. Seven encounters with
+damage, no unresolved floor samples. 6,040 measured draws, 12,066 graph
+frames, 6,195 signals, zero drops. The external driver suspended admission
+between encounters for 186, 2,070, 1,086 and 6,951 render callbacks.
+No continuity claim across these intervals. No screenshots.
+
+An earlier run cut off an attack while the native attack state was 1.
+The actor followed the target without attacking even after restore. Wait
+for both attacks to end and check native state as well as graph pose.
+Requiring the independent control to stop walking also caused false
+timeouts. Next: close the numerical feedback loop inside a running fight;
+reserve manager replacement for structural edits.
+
 ## Local variable insertion on 1.7.104
 
 2026-12-30. [Reproduction and limits](../docs/graph-debugger.md#insert-local-variables-in-a-live-revision).
