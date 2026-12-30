@@ -3,19 +3,13 @@
 **2026-12-30 · [Local variable insertion](research/README.md#local-variable-insertion-on-17104).**
 Mode 20 accepts declared BOOL/REAL additions. One launch, `live-graph-o3e24dsm`:
 109 → 112 → 109 → 111 → 109 links on A, 109 throughout on B. Bound playback
-advanced Bite from step 29 to 24 and restored 29. Next: exercise reverse
-FootIK outputs under controller motion between quiet swaps.
-
-**2026-12-30 · [Fellrunner arena telemetry](research/README.md#fellrunner-arena-telemetry-on-17104).**
-External observer: foot83 cleared suspended guard stops but failed the
-reverse restart, one pivot and ground coverage during stagger. Next:
-preserve support through restart and resolve the floor grid. Only start
-the interactive game when requested; the final decision is the user's.
+advanced contact from step 29 to 24 and restored 29. Replay now locates
+the probe host by its enabled speed sampler and uses the caller's clip.
 
 **2026-12-30 · [Live creature revisions](research/README.md#live-creature-revisions-on-17104).**
 Mode 20, `research/live_graph.py`: stage compatible single-owner behaviors
 after a live measurement, discard, install, exercise and restore A with B
-running. Passed on Fellrunner and stock Horse. Final Fellrunner trace
+running. Passed on a loose project and stock Horse. Loose project trace
 `live-graph-ggihn981`: external file, then measured 29 → requested 35 → 29
 HitFrame steps, eight world markers, no DDS. Next: use the same protocol
 between AI encounters, recheck control and rest after disarm, join floor

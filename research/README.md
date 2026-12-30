@@ -10,10 +10,10 @@ Replay `3576df1d`, HKSK `d6c6a7cf`, index Replay `fe4e8a20`. No new RVAs.
 wrapper's own words, including shifted indices. Do not copy the old cache.
 
 * With the same rig and 53 animation slots the original contract rejected
-  `foot82` `ff91e98b` → `foot83` `5c37319b`: 109 → 112 variables, 23 shifted.
-  Declaring `frRearSupport` REAL 86 and `frRearLow0/1` BOOL 90/91 allowed
+  `ff91e98b` → `5c37319b`: 109 → 112 variables, 23 shifted.
+  Declaring one REAL at 86 and two BOOLs at 90/91 allowed
   private owner 2 `3ba59ce5`. Discard/install/restore draws 177/202/352.
-  On FF000800, `iState_FellrunnerSwim` INT32 resolved 89 → 92 → 89,
+  On FF000800, a movement state INT32 resolved 89 → 92 → 89,
   getter value 1 each time. New locals read zero at rest. The stationary
   command does not measure reverse support under load.
 * Second owner `560ee6ab` at 506/531/681 appended `hleProbeFast` BOOL 109
@@ -27,31 +27,13 @@ wrapper's own words, including shifted indices. Do not copy the old cache.
   8 at +8F8DE0; exited and cleaned up. Next: inspect the two planted-foot
   outputs during actual retreat, braking and restart.
 
-Replay both suites (14 tests including corrupted bindings, cache and getter):
+Replay `d7e619c6` selects the clip by argument and the modifier list by
+its enabled speed sampler. Offline regeneration of owner 3 produced all
+three private files byte for byte. Renaming the project nodes and clip
+also returned 1.25. Replay both suites (15 tests including corrupted
+bindings, cache and getter):
 `HLE_LIVE_TRACE=build/havok-live/live-graph-ggihn981/trace.json HLE_LOCAL_TRACE=build/havok-live/live-graph-o3e24dsm/trace.json python3 -B -m unittest discover -s HavokLiveEditor/research -p test_live_graph.py`.
 The 88 graph tests also passed.
-
-## Fellrunner arena telemetry on 1.7.104
-
-2026-12-30. `Fellrunner/live_duel.py` joins newline-complete camera poses,
-floor grids, health/target, guard/reaction flags and world nodes by draw.
-Replayed `shield-yk43n9g8` (`foot82`, `ff91e98b`): all 3,752 pairs of
-skinned foot minima agree with batch analysis, including −.49143 at 373.
-Rejected nine low intervals, four unsupported stops and a guard restart.
-`moveStop` arrived at speed 53 on a straight path. `foot83` (`5c37319b`)
-`shield-6nxgnkf0` recorded 3,473 live draws. No suspended guard stops,
-but restart after reverse dipped to −.606 on 960 and −.403 on 969.
-Pivot exit 1726–1729 peaked at 8.30. Only three of nine right-foot rays
-hit during stagger [3054,3068); unresolved, not evidence of penetration.
-Next: check restart support and direct vertex rays in the arena.
-
-Private `Fellrunner/playtest.py` and `playtest.cpp`, offline verification:
-AE ID 40500 +74A4C0 is `88 0D C0 A7 AF 02 C3`: stores CL at +3244C86
-(404238), not DL. Use a static boolean setter and read back the flag.
-RemoveFromFaction 37688 +69DF90, StartCombat 38561 +6C93B0, Resurrect
-37321 +678560. Pinned PE and database, CSV cross-check, plugin compiled.
-Follow NPC 800 → PACK 801, SNAM 00000DB1. The interactive test and the
-user verdict are pending. It is not part of the automatic arena.
 
 ## Live creature revisions on 1.7.104
 
@@ -66,9 +48,9 @@ Each revision has distinct project, character, behavior and root names;
 the wrapper keeps the original gameplay project. No variable migration.
 
 * `live-graph-oqeu0ymj`: the first rest predicate rejected `Idle` because
-  `SurveyRestX/Y` were also active on slot 0. Match the complete resting
+  two auxiliary clips were also active on slot 0. Match the complete resting
   signature observed on both actors. `live-graph-j684ze6u`, DLL `99cbabf9`:
-  five Bite playbacks per actor. A 1/.8/1/1.2/1, B all 1. `live-graph-du0tw2z8`
+  five playbacks per actor. A 1/.8/1/1.2/1, B all 1. `live-graph-du0tw2z8`
   then loaded an existing behavior file and computed a second edit from the
   original HitFrame receipt after restore.
 * `live-graph-f3zsfeu8`: Horse head and tail choices differed, so no change
@@ -81,12 +63,12 @@ the wrapper keeps the original gameplay project. No variable migration.
   showed a world snap near 980 units on both actors in the final action
   despite correct clocks. Rejected by the new continuity check. Spawn on
   the QASmoke course strip; skip the draw-12 camera-relative relocation.
-* `live-graph-ggihn981/trace.json`, final DLL, `FellrunnerProject` foot81
+* `live-graph-ggihn981/trace.json`, final DLL, loose behavior
   `c7bb06ba`, 289 static nodes, 109 words. FF000801 G17/19/20/21/22,
   discard/attach/restore at 176/201/351 and 507/531/681; four retirements.
   FF00080C stayed on G18. First input file `1b04720d` → `7240ff8d`;
   second, measured G20 at step 29 and computed .84058 for `hit:35`
-  → `588f0f4b`. Ten `attackStart_FRBite` #51 → state 6 → binding 14 →
+  → `588f0f4b`. Ten attack inputs #51 → state 6 → binding 14 →
   HitFrame → attackStop. A 29/25/29/35/29 steps, B all 29. At 60 Hz:
   833 draws, 1,658 graph frames, 430 signals, zero drops, 1,652 poses
   with eight direct markers. Six terminal poses unavailable by design.

@@ -52,22 +52,21 @@ invalidates its identity even when graph recording is off.
 
 `research/live_graph.py` is the development **sandbox** launcher (AE 1.7.104).
 Build with `bash HavokLiveEditor/build.sh` when the shared build is free.
-From the workspace, this example uses the staged Fellrunner files:
+From the workspace, run the stock horse trial with an empty data directory:
 
 ```bash
 source ./native-env.sh
-fr=build/fellrunner/foot81/build/fellrunner/full03
+empty=$(mktemp -d)
 ./skyrim-session.sh python3 -B HavokLiveEditor/research/live_graph.py \
-  FellrunnerProject 000800:FellrunnerActors.esp --data "$fr/Data" \
-  --plugin "$fr/Data/Fellrunner.esp" --plugin "$fr/Actors/Data/FellrunnerActors.esp" \
-  --rest Idle --event attackStart_FRBite --clip AttackBite \
-  --bone Head_M --bone Jaw_M --bone Toes_L --bone Toes_R \
-  --revision 1.2 --revision hit:35
+  HorseProject 068D6D:Skyrim.esm --data "$empty" \
+  --rest-state RootBehavior:0 --event attackStart_Attack2 --clip Attack2 \
+  --revision 1.15 --span 165
+rmdir "$empty"
 ```
 
 For the private development build append `--dll build/havok-live/live-lab/HavokLiveEditor.dll --replay build/havok-live/live-lab/replay/Replay.dll`.
-For a stock test use an empty data directory, no plugin arguments, and
-`HorseProject 068D6D:Skyrim.esm --rest-state RootBehavior:0 --event attackStart_Attack2 --clip Attack2 --revision 1.15 --span 165`.
+For loose assets use their Data directory, add `--plugin` for each plugin in
+load order, and select the actor, event and clip from that project.
 The fixed step is 1/60 s. `--span` gives each action time to finish.
 
 * Repeat `--revision` with a **behavior HKX path**, a playback rate (0.5–2),
@@ -105,29 +104,44 @@ with its own binding indices. Preserve the relative order, types, roles,
 flags and member/sync links of existing variables. Additions must have
 zero role and flags. No transfer of old values, references or quad indices.
 
+For example, set these shell variables from the project's inventory and
+replace the example local names with the additions in the candidate:
+
 ```bash
-source ./native-env.sh
-fr=build/fellrunner/foot82/build/fellrunner/full03
-new=build/fellrunner/foot83/build/fellrunner/full03
-lab=build/havok-live/locals-lab
 ./skyrim-session.sh python3 -B HavokLiveEditor/research/live_graph.py \
-  FellrunnerProject 000800:FellrunnerActors.esp --data "$fr/Data" \
-  --plugin "$fr/Data/Fellrunner.esp" --plugin "$fr/Actors/Data/FellrunnerActors.esp" \
-  --rest Idle --event attackStart_FRBite --clip AttackBite \
-  --bone Head_M --bone Jaw_M --bone COM_Pelvis_M --bone Chest_M \
-  --bone Toes_L --bone Toes_R --bone Ankle_L --bone Ankle_R \
-  --local frRearSupport:real --local frRearLow0:bool --local frRearLow1:bool \
-  --revision "$new/Data/Meshes/actors/Fellrunner/behaviors/FellrunnerBehavior.hkx" \
-  --revision probe --dll "$lab/HavokLiveEditor.dll" --replay "$lab/replay/Replay.dll"
+  "$project" "$actor" --data "$data" --plugin "$racePlugin" --plugin "$actorPlugin" \
+  --rest "$rest" --event "$event" --clip "$clip" \
+  --local labWeight:real --local labFlag:bool \
+  --revision "$candidate" --revision probe
 ```
 
-`--revision probe` is a Fellrunner Bite diagnostic. It adds a BOOL driven by
+`--revision probe` selects the named unbound unit-rate clip and requires one
+enabled modifier list containing an enabled speed sampler. The list must run
+during the trial. The probe adds a BOOL driven by
 `Speed` and a REAL initialized to .75, evaluated to 1.25 at rest and bound to
 `playbackSpeed`. The clip's unbound value is 1. Check `linkedWords` for both
 actors, the measured rate, HitFrame and rollback. Each audit resolves the
 current wrapper's variable addresses, getters, cache, channels and events.
 This extra telemetry uses the 16,384-signal buffer. A dropped signal fails
 the run. See [the measured sequence](../research/README.md#local-variable-insertion-on-17104).
+
+### Run a sandbox exercise between swaps
+
+Mode 20 also accepts an optional native `LiveExercise` callback in a private
+lab build. Pass it to `graphtrace::liveUpdate` instead of replaying one input.
+The first call has `start=true`; return `running` during the encounter and
+cleanup, `complete` after settling or `failed` to abort. The callback runs
+on the game task queue. Do not block it or retain actor pointers. Check the
+provided FormIDs and generation tokens. A remains the subject and B stays
+on the baseline. The controller can append `opponents` to the roster after
+the pair. Each new exercise runs after installation or restoration. The
+manager still rejects combat, movement, active transitions or a non-rest pose.
+
+Use `live_graph.verify_pair` on the trace before evaluating the exercise.
+Supply only independently logged subject setup draws as `resets`. A reset
+never excuses a control displacement. Check the actual AI target, impacts,
+health, contact and return to rest in the exercise's own ledgers. The CLI
+without a fixture continues to use the paired input and `verify`.
 
 ## Laboratory launcher
 

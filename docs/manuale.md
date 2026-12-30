@@ -234,9 +234,13 @@ su A e B e ripristina A. `live.jsonl` mostra le misure in diretta, comprese
 le posizioni delle ossa richieste. I comandi F6 per il cavallo restano separati.
 
 Per aggiungere variabili locali BOOL o REAL, [dichiarale una per una](graph-debugger.md#insert-local-variables-in-a-live-revision)
-con `--local`, ad esempio `--local frRearSupport:real`. Il laboratorio verifica
+con `--local`, ad esempio `--local labWeight:real`. Il laboratorio verifica
 gli indici spostati su entrambi gli attori e al ripristino. Ogni grafo parte
 dai propri valori. Per altre modifiche ai simboli occorre una nuova baseline.
+
+Per i duelli IA il banco privato può [eseguire una prova fra gli scambi](graph-debugger.md#run-a-sandbox-exercise-between-swaps)
+con un avversario distinto dal controllo. Attendi la fine dello scontro e il
+ritorno a riposo del soggetto. Il comando standard ripete un evento sulla coppia.
 
 ### Aggiungere un’azione sul cavallo originale
 

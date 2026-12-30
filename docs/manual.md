@@ -282,9 +282,13 @@ measurements, including optional world markers. The F6 horse commands below
 are separate from this launcher.
 
 For new project-local BOOL or REAL variables, [declare each addition](graph-debugger.md#insert-local-variables-in-a-live-revision)
-with `--local`, e.g. `--local frRearSupport:real`. The lab checks shifted
+with `--local`, e.g. `--local labWeight:real`. The lab checks shifted
 indices on both actors and after restoration. New graphs start with their
 own values. Other symbol changes still require a separate baseline.
+
+For AI encounters a private lab can [run an exercise between swaps](graph-debugger.md#run-a-sandbox-exercise-between-swaps)
+with a separate opponent. Wait for combat to end and the subject to settle
+before switching. The ordinary paired command still plays one named input.
 
 ### Add a reusable action on a stock horse
 
