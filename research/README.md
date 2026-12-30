@@ -1,5 +1,30 @@
 # Runtime evidence — 1.7.104.0 Steam x64
 
+## Named Linux labs on 1.7.104
+
+2026-12-30, PE `30af638e`, Replay `d7e619c6`, no new addresses. Workspace
+scripts `skyrim-session.sh` `2a88988c`, `native-env.sh` `9ae36caf`,
+`debug-skse.sh` `2cd738e7`. `check_slots.py lab-a lab-b` ran Wine and the
+SKSE version check concurrently. Separate PID namespaces and prefixes,
+different starting cells read through Wine's Personal folder, distinct
+mappings, private plugin copies and both host socket replies verified.
+The same slot and the unnamed launcher conflict (75); the converse was
+also tested. A fresh prefix needs both zlib DLLs before wineboot. Overlayfs
+returned ECONNREFUSED from the host despite a visible socket; bind mounting
+the lab directory preserves the socket inode.
+
+Two **sequential** game runs, both stopped at `SKSE64_Initialize` in
+`skse64.cpp:173`, verified the manager pointers and exited cleanly:
+
+- `lab-a/live-graph-l4iideb2`, DLL `f7b22964`, 1,038 draws, 2,072 graph
+  frames. A FF000802 G17/19/20/21/22, Attack2 at 1/1.15/1/.85/1,
+  HitFrame steps 34/30/34/40/34. B FF00080E G18 always 34. Offline replay passed.
+- `lab-b/live-arena-oj9i0kzy`, private DLL `cac78dfc`, 1,258 draws, 2,502
+  graph frames. Host status at 185, bounded REAL .280→.290 at 224 on
+  FF000801 G17, FF00080C G18 unchanged. Seven damage contacts with fixed
+  values. `abort` from the host after return to rest. No dropped graph
+  frames in either run. No simultaneous gameplay or frame pacing claim.
+
 ## Direct inputs on 1.7.104
 
 2026-12-30. `live-arena-eht3te7x`, PE `30af638e`, private exercise DLL

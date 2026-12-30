@@ -1,5 +1,10 @@
 # Havok Live Editor — working plan
 
+**2026-12-30 · [Named Linux labs](research/README.md#named-linux-labs-on-17104).**
+Concurrent two-prefix SKSE loader and controller check passed. Sequential
+game runs validated graph swaps in one slot and direct inputs in another.
+Next: compare simultaneous game timing against isolated runs when allowed.
+
 **2026-12-30 · [Direct inputs](research/README.md#direct-inputs-on-17104).**
 Prefer a bounded actor-local feedback loop for numerical tuning across
 activities. Validate each exercise's own sensor and response. Use a

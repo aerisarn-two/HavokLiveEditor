@@ -290,6 +290,10 @@ For numerical tuning in any action, prefer the [direct sandbox loop](graph-debug
 Measure, update a bounded actor-local input and check the next result
 while the action continues. Freeze values before the final comparison.
 
+On Linux, use `./skyrim-session.sh --slot lab-a …` for a
+[private Wine lab](graph-debugger.md#named-linux-labs). The game archives
+are shared read-only. Connect from the host using the printed trace path.
+
 For AI encounters a private lab can [run an exercise between swaps](graph-debugger.md#run-a-sandbox-exercise-between-swaps)
 with a separate opponent. Wait for combat to end and the subject to settle
 before switching. The ordinary paired command still plays one named input.

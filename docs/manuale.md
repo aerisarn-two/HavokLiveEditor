@@ -242,6 +242,11 @@ Per la taratura numerica di ogni azione preferisci il [ciclo diretto del laborat
 Misura, correggi un ingresso locale entro i limiti e verifica il risultato
 successivo mentre l'azione prosegue. Fissa i valori per il confronto finale.
 
+Su Linux usa `./skyrim-session.sh --slot lab-a …` per un
+[ambiente Wine privato](graph-debugger.md#named-linux-labs). Gli archivi
+del gioco sono condivisi in sola lettura. Per i comandi dall'esterno
+usa il percorso della traccia stampato all'avvio.
+
 Per i duelli IA il banco privato può [eseguire una prova fra gli scambi](graph-debugger.md#run-a-sandbox-exercise-between-swaps)
 con un avversario distinto dal controllo. Attendi la fine dello scontro e il
 ritorno a riposo del soggetto. Il comando standard ripete un evento sulla coppia.

@@ -50,6 +50,46 @@ invalidates its identity even when graph recording is off.
 
 ## Live creature revisions
 
+### Named Linux labs
+
+The workspace launcher accepts `--slot NAME` before the command. Use a
+different name per driver (1–16 lowercase ASCII letters, digits, `_` or
+`-`, starting with a letter or digit). For example, replace the first line
+of the horse command below with:
+
+```bash
+./skyrim-session.sh --slot lab-a python3 -B HavokLiveEditor/research/live_graph.py \
+```
+
+Keep the outer command in the foreground. An unnamed session takes the
+exclusive workspace lock. Named sessions share that lock and have an
+exclusive per-name lock. `--try` returns 75 if busy; a nested invocation
+cannot change slots. Follow the workspace limit on active games.
+
+The companion scripts `skyrim-session.sh`, `native-env.sh` and `debug-skse.sh`
+live at the workspace root. They set up the locks, preserve the slot's
+`WINEPREFIX` and copy the staged plugin into the sandbox before launching
+the debugger. Use the launcher rather than invoking `slot.py` directly.
+Linux needs `bwrap`, unprivileged user/PID namespaces and the local Wine
+toolchain. The desktop and GPU stay visible. The stock game is mounted
+read-only, and the sandbox links to the executable and archives. Each
+slot initializes about 1.2 GiB of Wine files once, with its own registry,
+Documents, settings, saves, SKSE logs, cache, temporary files and `/proc`.
+
+Inside the lab, `build/havok-live` is a private bind mount. Outside it,
+use **the path printed by the driver**, `build/slots/NAME/havok-live/…`,
+to contact the live socket or read the trace. Control clients run outside
+the launcher. The game directory and temporary INI go away on clean exit.
+Inspect leftovers before reusing a slot. Native tool builds are shared
+read-only; keep project builds and output names distinct. The slot isolates
+runtime paths, not arbitrary writes elsewhere in the workspace.
+
+To check two slots at once without starting a game, run from the workspace:
+
+```bash
+python3 -B HavokLiveEditor/research/check_slots.py lab-a lab-b
+```
+
 ### Direct numerical tuning
 
 Prefer a direct loop during **any** running exercise. The sandbox adapter
