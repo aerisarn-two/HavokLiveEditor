@@ -70,6 +70,8 @@ namespace {
     uint32_t* draws;
     atomic_bool enabled;
     atomic_uint32_t subject;
+    struct StreamGate { uint32_t graph, expires; bool step; };
+    atomic<shared_ptr<const StreamGate>> streamGate;
     bool clockAvailable;
     bool installed;
     unsigned history;
@@ -592,8 +594,10 @@ namespace {
 
 bool install(Capture& data,uint32_t& counter,bool dormant)
 {
-    if (data.smoke>liveGraph || data.clock || data.count || data.dropped || (!dormant && !load())) return false;
-    if (data.smoke==liveGraph) {
+    if (data.smoke>streamGraph || data.clock || data.count || data.dropped || (!dormant && !load())) return false;
+    if (data.smoke==streamGraph) {
+        if (dormant || desktop::bundled()) return false;
+    } else if (data.smoke==liveGraph) {
         if (dormant || desktop::bundled() || !liveConfig()) return false;
     } else if (data.smoke>=lifetime && strcmp(animation::editor.project,"HorseProject")) return false;
     capture=&data;
@@ -617,7 +621,7 @@ bool install(Capture& data,uint32_t& counter,bool dormant)
     }
     const auto choiceSite=REL::ID(59386).address()+0x114;
     const auto buildSite=REL::ID(32893).address()+0x11c;
-    if (dormant || data.smoke>=stageGraph) {
+    if (dormant || (data.smoke>=stageGraph && data.smoke!=streamGraph)) {
         pairedTable=REL::ID(232610).address();
         sceneTable=REL::ID(205145).address();
         if (field<uintptr_t>(reinterpret_cast<void*>(pairedTable),4*8)!=REL::ID(63048).address()) return false;
@@ -1421,9 +1425,73 @@ uint32_t watchedClip(uint32_t graph,uint32_t fallback)
     return graph && graph==attackOneGraph ? attackOne : fallback;
 }
 
+#ifndef HLE_IN_PROCESS
+void dispatchInput(RE::Actor* actor,uint32_t serial,const Input& input)
+{
+    auto applyInput=[&]() -> bool {
+        if (!actor || !enabled || capture->smoke!=streamGraph || !subject || input.actor!=subject ||
+            actor->GetFormID()!=input.actor || actor->IsDead() || drawID()>input.expires) return false;
+        Manager manager;
+        if (!actor->GetAnimationGraphManagerImpl(manager) || !manager) return false;
+        const char* eventName=nullptr;
+        {
+            RE::BSSpinLockGuard lock(manager->GetRuntimeData().updateLock);
+            if (manager->graphs.size()!=1 || manager->GetRuntimeData().activeGraph) return false;
+            auto w=manager->graphs[0].get();
+            if (!w || w->holder!=actor || !w->projectName.c_str() ||
+                strcmp(w->projectName.c_str(),animation::editor.project)) return false;
+            auto g=w->behaviorGraph;
+            if (!motion::matches(input.graph,g) || owner(g)!=1 || !g->isActive) return false;
+            switch (input.action) {
+            case Action::notify: {
+                const auto& names=files[1].events;
+                const auto& actual=g->data->stringData->eventNames;
+                auto i=input.eventIndex;
+                if (i>=names.size() || names[i].empty() || !actual.data() || !actual[i].data() ||
+                    names[i]!=actual[i].data()) return false;
+                eventName=names[i].c_str();
+                break;
+            }
+            case Action::hold:
+                streamGate.store(make_shared<StreamGate>(input.graph,drawID()+120,false));
+                return true;
+            case Action::step: {
+                auto old=streamGate.load();
+                return old && old->graph==input.graph && !old->step && drawID()<old->expires &&
+                    streamGate.compare_exchange_strong(old,make_shared<StreamGate>(input.graph,drawID()+120,true));
+            }
+            case Action::resume:
+                streamGate.store(nullptr);
+                return true;
+            default: return false;
+            }
+        }
+        // Notify can synchronously re-enter the manager.
+        return actor->NotifyAnimationGraph(RE::BSFixedString(eventName));
+    };
+    const bool ok=applyInput();
+    Signal s{0,input.actor,drawID(),command,1,input.graph,int(serial),int(input.action),int(ok)};
+    post(s,"Stream");
+}
+#endif
+
 float timestep(const Graph& graph,uint32_t graphID,float dt)
 {
     if (!enabled) return dt;
+    if (capture->smoke==streamGraph) {
+        auto held=streamGate.load();
+        if (!held || graphID!=held->graph || !(dt>0)) return dt;
+        if (drawID()>=held->expires || !motion::matches(graphID,&graph)) {
+            streamGate.compare_exchange_strong(held,nullptr);
+            return dt;
+        }
+        const bool step=held->step;
+        if (step && !streamGate.compare_exchange_strong(held,
+                make_shared<StreamGate>(graphID,held->expires,false))) return dt;
+        Signal s{0,subject.load(),drawID(),control,owner(&graph),graphID,int(step),0,0,dt,step ? dt : 0.f};
+        post(s,step ? "Step" : "Hold");
+        return s.weight;
+    }
     auto active=gate.load();
     if (!active || active->graph!=graphID) return dt;
     const auto now=drawID();
@@ -1458,9 +1526,10 @@ float timestep(const Graph& graph,uint32_t graphID,float dt)
 
 void resume() { gate.store(nullptr); request.store(nullptr); cancelStop=true; }
 void disable() { enabled=false; resume(); }
-bool followSwap() { return enabled && capture->smoke>=swapGraph; }
+bool followSwap() { return enabled && capture->smoke>=swapGraph && capture->smoke!=streamGraph; }
 bool finished()
 {
+    if (capture->smoke==streamGraph) return drawID()>=2400;
     if (capture->smoke==liveGraph) return live.phase==Live::failed ||
         (live.phase==Live::done && drawID()>=live.next) || drawID()>=2900;
     if (longTrial(capture->smoke)) return drawID()>=1090;

@@ -108,6 +108,81 @@ To check two slots at once without starting a game, run from the workspace:
 python3 -B HavokLiveEditor/research/check_slots.py lab-a lab-b
 ```
 
+### Live graph socket
+
+The Linux lab can stream the selected creature pair to a debugger. From the
+workspace, build the development plugin with `bash HavokLiveEditor/build.sh`
+while the shared build is free. Start a trial:
+
+```bash
+./skyrim-session.sh python3 -B HavokLiveEditor/research/graph_stream.py BearProject
+```
+
+In another terminal use the **printed** path, including the slot directory:
+
+```bash
+python3 -B HavokLiveEditor/research/graph_client.py /path/to/graph.sock
+```
+
+Pass `stream.jsonl` instead to read the recording. The driver also writes
+the normal HLE `trace.json`, motion rows and debugger log. After the trial
+it compares the entire native graph trace with the stream. To automatically
+exercise the socket, add `--exercise attackStart_Attack2` to the **driver**
+command. It sends a notification and tests hold, single step and resume.
+For another creature, supply its project stem, optionally `--actor-base
+HEX:Plugin.esp` and `--graph-plugin Plugin.esp` as in `--inspect-graph`.
+Use an installed project with a merged animation cache. The test uses two
+instances in QASmoke with detection off and a fixed step. `--dll PATH`
+selects a private lab build. The standard in-process plugin has no listener.
+
+#### Wire format v1
+
+Unix stream socket in a private run directory, UTF-8 JSON Lines. Up to
+eight clients. Each connection starts at the beginning of the bounded
+capture, including on reconnect. A slow reader has its own cursor. The
+game never waits for a reader. Keep reading during commands.
+
+- `hello`: `version`, `project`, `entry`, `builds`, `operations`, `files`.
+  The index can be larger than 64 KiB. File owners start at 1. Node
+  `source` is one-based over all `files[].nodes[]` in order. Zero means
+  unresolved. Use file hash and node offset for source identity.
+- `frame`: HLE graph frame including raw variable words, nodes, local
+  clocks, `dt`, actor position and `subject`. Identify an update by
+  `(actor,graph,step)`; `draw` can repeat. Node kind 1 gives current state,
+  2 gives clip binding. A vector word is an index, not its coordinates.
+- `signal`: HLE event, predicate, blend, control or other graph signal.
+  `owner` selects the local event table. Resolve a machine clone in a
+  neighboring frame from that actor, respecting retirement. An event can
+  traverse several machines without changing any state.
+- `order` is contiguous across frames and signals, starting at 1.
+  `end` includes `clock` and `complete`. Treat missing end, a gap,
+  `complete:false` or an overflow as an incomplete trace. Lab limits:
+  2,400 draws, 6,500 survey updates or earlier manual exit. This is a
+  bounded development capture, not continuous world recording.
+
+Commands are one JSON object per line (at most 4 KiB). Take `actor` and
+`graph` from a current **subject** frame. Send one command at a time:
+
+```json
+{"id":1,"actor":"FF000803","graph":17,"op":"notify","event":"attackStart_Attack2"}
+{"id":2,"actor":"FF000803","graph":17,"op":"hold"}
+{"id":3,"actor":"FF000803","graph":17,"op":"step"}
+{"id":4,"actor":"FF000803","graph":17,"op":"resume"}
+```
+
+Use increasing positive 31-bit IDs per connection. `error` rejects an
+input, `queued` assigns a session-wide `serial`. Wait for the broadcast
+`signal` with `kind:"command"` and that serial. It carries the original
+`request` and game-thread `ok`. The sandbox accepts the first actor only,
+one active root graph, and unique authored root events. A command expires
+after 15 draws. Confirm the result in subsequent frames. `notify` returns
+the engine's notification result, not a guarantee of a transition.
+`hold` substitutes zero delta on that graph; events and the world continue.
+`step` admits the next positive delta and re-arms hold. Both leases expire
+after 120 draws. A `control` signal reports original and effective deltas
+in `phase` and `weight`. In command and stream clock signals only, `clone`
+contains the graph token. Replay does not send inputs back to the game.
+
 ### Direct numerical tuning
 
 Prefer a direct loop during **any** running exercise. The sandbox adapter

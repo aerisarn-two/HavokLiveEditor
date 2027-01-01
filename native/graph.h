@@ -14,6 +14,7 @@ namespace graphtrace {
     constexpr uint32_t referenceGraph=17;
     constexpr uint32_t crossSave=18, brakeGraph=19;
     constexpr uint32_t liveGraph=20;
+    constexpr uint32_t streamGraph=21;
     constexpr bool isWorld(uint32_t mode) { return mode==worldGraph || mode==crossSave; }
     constexpr bool isCourse(uint32_t mode) { return mode==courseGraph || mode==angleGraph || mode==brakeGraph; }
     constexpr bool transfersBlend(uint32_t mode) { return mode==syncGraph || mode==blendGraph; }
@@ -33,7 +34,7 @@ namespace graphtrace {
     enum : uint32_t { event=1, condition, blend, control, tracepoint, retirement, revision,
                       variableLink, eventLink, channelLink, cacheLink, propertyLink, migration, auditHeader,
                       actorRead, cacheAfter, vectorRead, world, paired, mount, braking,
-                      idleChoice, idleCheck, setChoice };
+                      idleChoice, idleCheck, setChoice, command };
     struct Signal {
         uint32_t ready, actor, draw, kind, owner, clone;
         int key, before, after;
@@ -61,6 +62,12 @@ namespace graphtrace {
     void rebuild(RE::Actor& actor,uint32_t draw,bool afterLoad=false);
     void audit(RE::Actor& actor);
 #ifndef HLE_IN_PROCESS
+    // Trial 9 and HKX reload are mutually exclusive. In stream mode the
+    // reload block's sequence/consumed words fence this fixed-size message.
+    enum class Action : uint32_t { notify=1, hold, step, resume };
+    struct Input { uint32_t actor, graph, expires; Action action; uint32_t eventIndex; };
+    static_assert(sizeof(Input)==20);
+    void dispatchInput(RE::Actor*,uint32_t serial,const Input&);
     // Sandbox exercises run on the game task queue, not the render thread.
     // Return running until teardown completes. Manager replacement still
     // independently checks the original resting signature and controller.

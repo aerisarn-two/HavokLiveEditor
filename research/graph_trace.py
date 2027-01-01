@@ -15,7 +15,7 @@ from verify import EXE, require
 SIGNALS = ("event","condition","blend","control","tracepoint","retirement","revision",
            "variableLink","eventLink","channelLink","cacheLink","propertyLink","migration","auditHeader",
            "actorRead","cacheAfter","vectorRead","world","paired","mount","braking",
-           "idleChoice","idleCheck","setChoice")
+           "idleChoice","idleCheck","setChoice","command")
 HORSE = "meshes/actors/horse/behaviors/horsebehavior.hkx"
 STOCK = "4c8bb97e7cff2bce9a19ceb78fa72193fa7a2afeaf88e2747e3c08371648fb2c"
 CHARACTER = "meshes/actors/horse/characters/horse.hkx"
@@ -298,28 +298,30 @@ class Graph:
 
     def decode(self,session):
         _,clock,total,dropped = struct.unpack_from("<4I",session,GRAPH)
-        frames,signals = [],[]
-        for i in range(CAPACITY):
-            at = GRAPH+16+i*GRAPH_STRIDE
-            order,form,graph,step,draw,owner,count,words,omitted = GRAPH_FRAME.unpack_from(session,at)
-            if not order:
-                continue
-            require(count<=128 and words<=256 and owner<=len(self.files),"Invalid graph frame")
-            at += GRAPH_FRAME.size
-            nodes = [dict(zip(("source","template","clone","id","kind","delta","value","time"),
-                              GRAPH_NODE.unpack_from(session,at+j*GRAPH_NODE.size))) for j in range(count)]
-            values = struct.unpack_from(f"<{words}I",session,at+128*GRAPH_NODE.size)
-            frames.append(dict(order=order,seq=i,actor=f"{form:08X}",graph=graph,step=step,draw=draw,
-                               owner=owner,omitted=omitted,nodes=nodes,words=values))
-        for i in range(min(total,16384)):
-            row = GRAPH_SIGNAL.unpack_from(session,GRAPH_SIGNALS+i*GRAPH_SIGNAL.size)
-            order,form,draw,kind,owner,clone,key,before,after,phase,weight,name = row
-            require(order and 1<=kind<=len(SIGNALS) and owner<=len(self.files),"Invalid signal")
-            signals.append(dict(order=order,actor=f"{form:08X}",draw=draw,kind=SIGNALS[kind-1],
-                                owner=owner,clone=clone,key=key,before=before,after=after,phase=phase,weight=weight,
-                                name=name.partition(b"\0")[0].decode("utf8","replace")))
+        frames = [self.frame(session,i) for i in range(CAPACITY)
+                  if struct.unpack_from("<I",session,GRAPH+16+i*GRAPH_STRIDE)[0]]
+        signals = [self.signal(session,i) for i in range(min(total,16384))]
         return dict(project=self.project,manifest=self.manifest,builds=builds(),actors=[f"{v:08X}" for v in roster(session)],
                     files=self.files,frames=frames,signals=signals,clock=clock,dropped=dropped)
+
+    def frame(self,session,i):
+        at = GRAPH+16+i*GRAPH_STRIDE
+        order,form,graph,step,draw,owner,count,words,omitted = GRAPH_FRAME.unpack_from(session,at)
+        require(order and count<=128 and words<=256 and owner<=len(self.files),"Invalid graph frame")
+        at += GRAPH_FRAME.size
+        nodes = [dict(zip(("source","template","clone","id","kind","delta","value","time"),
+                          GRAPH_NODE.unpack_from(session,at+j*GRAPH_NODE.size))) for j in range(count)]
+        values = struct.unpack_from(f"<{words}I",session,at+128*GRAPH_NODE.size)
+        return dict(order=order,seq=i,actor=f"{form:08X}",graph=graph,step=step,draw=draw,
+                    owner=owner,omitted=omitted,nodes=nodes,words=list(values))
+
+    def signal(self,session,i):
+        row = GRAPH_SIGNAL.unpack_from(session,GRAPH_SIGNALS+i*GRAPH_SIGNAL.size)
+        order,form,draw,kind,owner,clone,key,before,after,phase,weight,name = row
+        require(order and 1<=kind<=len(SIGNALS) and owner<=len(self.files),"Invalid signal")
+        return dict(order=order,actor=f"{form:08X}",draw=draw,kind=SIGNALS[kind-1],
+                    owner=owner,clone=clone,key=key,before=before,after=after,phase=phase,weight=weight,
+                    name=name.partition(b"\0")[0].decode("utf8","replace"))
 
 
 def sources(trace):

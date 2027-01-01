@@ -1,5 +1,28 @@
 # Runtime evidence — 1.7.104.0 Steam x64
 
+## Graph stream on 1.7.104
+
+2027-01-01, [protocol and lab](../docs/graph-debugger.md#live-graph-socket).
+HLEJ mode 21, existing graph hooks and motion slots, no new addresses.
+The graph trial uses the mutually exclusive reload inbox at +34,819,760:
+sequence, consumed, and five uint32 fields at +32 (actor, generation,
+expiry draw, operation, root event index). The game task checks the live
+manager under its update lock, then releases the lock before notification.
+Signal 25 records serial, operation, result and graph generation.
+
+`stream-ida_xqd4`, PE `30af638e`, private DLL `3757e332`, Replay `fe4e8a20`.
+`BearProject --exercise attackStart_Attack2` reached SKSE initialization,
+manager checks and the end-of-trial camera switch. All 3,246 frames and
+337 signals matched the stopped capture in native publication order,
+zero drops. A FF000803:G17, B FF000807:G18, 1,623 updates each.
+At draw 7 the subject received child event 63, ordinary predicate true,
+mirrored false, RootBehavior 0 → 22; parent 49 stayed in state 2.
+Attack2 binding 3 appeared on draw 8. Commands returned true at draws
+7/17/23/26. On 18–23 the three clip clocks stayed at .16667/.05248/.233,
+advanced to .18333/.05748/.24967 at 24, held at 25–26 and resumed on
+27 with Attack2 at .2. This tests a zero-delta update, not world pause.
+Next: inspect a second project and verify replay controls and transitions.
+
 ## Profiled numerical tuning on 1.7.104
 
 2026-12-30. Same PE, no new addresses. Private adapter, slot `hoarvor`,

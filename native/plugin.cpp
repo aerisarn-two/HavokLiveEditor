@@ -1038,6 +1038,23 @@ void drawn()
         if (!courseTest && session->debug.smoke!=graphtrace::liveGraph && draw==12)
             SKSE::GetTaskInterface()->AddTask(stageIdlePair);
 #ifndef HLE_IN_PROCESS
+        if (session->debug.smoke==graphtrace::streamGraph) {
+            auto& box=session->reload;
+            const auto serial=atomic_ref(box.sequence).load(memory_order_acquire);
+            static uint32_t scheduled;
+            if (serial==scheduled || serial!=scheduled+1 || atomic_ref(box.consumed).load()!=scheduled) return;
+            graphtrace::Input input;
+            memcpy(&input,box.bytes,sizeof(input));
+            scheduled=serial;
+            SKSE::GetTaskInterface()->AddTask([serial,input] {
+                if (expired || atomic_ref(session->contact.done).load()) return;
+                auto ref=course[0].get();
+                auto actor=ref && firstWord(ref.get())==actorTable ? static_cast<RE::Actor*>(ref.get()) : nullptr;
+                graphtrace::dispatchInput(actor,serial,input);
+                atomic_ref(session->reload.consumed).store(serial,memory_order_release);
+            });
+            return;
+        }
         if (session->debug.smoke==graphtrace::liveGraph) {
             graphtrace::liveUpdate(session->roster[1].form);
             return;

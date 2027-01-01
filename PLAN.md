@@ -1,5 +1,11 @@
 # Havok Live Editor — working plan
 
+**2027-01-01 · [Bidirectional graph stream](research/README.md#graph-stream-on-17104).**
+The sandbox streams ordered frames and signals and accepts targeted root
+events and clock commands. Bear A/B passed including a linked attack and
+single update. Next: scrub the recording and inspect live state changes in
+a visual client; compare the nested selection against HKSK.
+
 **2026-12-30 · [Profiled numerical tuning](research/README.md#profiled-numerical-tuning-on-17104).**
 Replay can instrument expression literals, transition durations and direct
 blend weights, then bake a held revision from the source HKX. The Hoarvor
