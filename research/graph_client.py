@@ -20,9 +20,13 @@ class Client:
         return self
 
     def __exit__(self,*args):
-        self.reader.close()
         if self.socket:
+            try:
+                self.socket.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
             self.socket.close()
+        self.reader.close()
 
     def __iter__(self):
         for line in self.reader:

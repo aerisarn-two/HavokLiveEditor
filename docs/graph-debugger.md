@@ -118,11 +118,23 @@ while the shared build is free. Start a trial:
 ./skyrim-session.sh python3 -B HavokLiveEditor/research/graph_stream.py BearProject
 ```
 
-In another terminal use the **printed** path, including the slot directory:
+In another terminal use the **printed** path, including the slot directory.
+Choose the Tk viewer or the standard-library text client:
 
 ```bash
+python3 -B HavokLiveEditor/research/graph_view.py /path/to/graph.sock
 python3 -B HavokLiveEditor/research/graph_client.py /path/to/graph.sock
 ```
+
+The viewer follows A (subject) or B (control). Colored lanes show active
+clips over 180 updates. Brown shading marks zero delta. The strip below
+spans the entire capture, with orange ticks for state changes. Drag either
+strip or use the arrows to scrub. Click a signal to inspect the first
+following update. The lower pane shows up to 80 preceding signals. The
+tables highlight new nodes, changed states and changed variable words.
+`Latest` returns to the live cursor. Only there, on A, can you select an
+event and press **Notify**, or control the clock. Scrubbing never sends a
+command. The Tk window remains available after the trial for inspection.
 
 Pass `stream.jsonl` instead to read the recording. The driver also writes
 the normal HLE `trace.json`, motion rows and debugger log. After the trial

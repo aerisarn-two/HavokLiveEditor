@@ -3,8 +3,8 @@
 **2027-01-01 · [Bidirectional graph stream](research/README.md#graph-stream-on-17104).**
 The sandbox streams ordered frames and signals and accepts targeted root
 events and clock commands. Bear A/B passed including a linked attack and
-single update. Next: scrub the recording and inspect live state changes in
-a visual client; compare the nested selection against HKSK.
+single update. The Tk timeline followed a horse pair with a second socket
+client driving the graph. Next: compare nested selection against HKSK.
 
 **2026-12-30 · [Profiled numerical tuning](research/README.md#profiled-numerical-tuning-on-17104).**
 Replay can instrument expression literals, transition durations and direct

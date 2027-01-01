@@ -21,7 +21,17 @@ Attack2 binding 3 appeared on draw 8. Commands returned true at draws
 7/17/23/26. On 18–23 the three clip clocks stayed at .16667/.05248/.233,
 advanced to .18333/.05748/.24967 at 24, held at 25–26 and resumed on
 27 with Attack2 at .2. This tests a zero-delta update, not world pause.
-Next: inspect a second project and verify replay controls and transitions.
+
+`stream-f3tlw774`, same DLL and PE. HorseProject (`4c8bb97e`), two
+simultaneous clients: socket exerciser and withdrawn Tk viewer. FF000800:G18
+received event 129 on draw 7, RootBehavior 0 → 21, Attack1Behavior state 1
+and Attack2 binding 1. Its local time stayed at .16667 during 18–23,
+advanced to .18333 at 24, held until 26, then reached .2 at 27. Peer
+FF00080B:G17 kept updating. All 3,246 frames and 1,757 signals matched
+the bulk decoder. The viewer followed 273 cursor positions, scrubbed back
+to step 13 and disabled controls at EOF. Replaying the bear recording
+showed event 54, state 22 and 84 variable rows at step 21. Next: compare
+the same selections with managed execution, including the referenced root.
 
 ## Profiled numerical tuning on 1.7.104
 
