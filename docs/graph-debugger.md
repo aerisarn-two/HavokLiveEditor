@@ -192,8 +192,17 @@ the engine's notification result, not a guarantee of a transition.
 `hold` substitutes zero delta on that graph; events and the world continue.
 `step` admits the next positive delta and re-arms hold. Both leases expire
 after 120 draws. A `control` signal reports original and effective deltas
-in `phase` and `weight`. In command and stream clock signals only, `clone`
-contains the graph token. Replay does not send inputs back to the game.
+in `phase` and `weight`. In command, stream clock and `randomState`
+signals, `clone` contains the graph token. Replay does not send inputs
+back to the game.
+
+The sandbox emits `randomState` before each indexed frame with a graph
+generator. Join `(actor, clone, key)` to `(actor, graph, step)`; draws
+and adjacent line numbers are insufficient. `before` is the generator's
+original unsigned seed, **not** the previous frame's word. `after` is
+the current unsigned word at graph update return, before the event pump.
+Initialize offline playback from the first seed and compare every current
+word without copying it back. Older recordings lack these signals.
 
 ### Direct numerical tuning
 

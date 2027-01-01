@@ -71,6 +71,7 @@ id	rva	kind	name
 63050	0xbb0c80	code	UpdateSynchronizedClip
 19796	0x2f11b0	code	ActivateReference
 58329	0xacbc60	code	BehaviorGraphUpdate
+59406	0xaf9070	code	ChooseWeightedMachineState
 59311	0xaef170	code	UpdateActiveNodes
 59522	0xb01990	code	BlenderUpdate
 59534	0xb027f0	code	UpdateBlendChildren

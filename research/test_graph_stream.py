@@ -31,6 +31,12 @@ class GraphSocketTest(unittest.IsolatedAsyncioTestCase):
     def publish(self):
         FRAME.pack_into(self.memory,MOTION+8,1,0,0,0,12,30,.02,0,0,1,2,3,0,0)
 
+    def test_graph_rng_preserves_unsigned_words(self):
+        GRAPH_SIGNAL.pack_into(self.memory,GRAPH_SIGNALS,1,42,51,26,1,12,30,-1,-2147483648,0,0,b"Graph RNG")
+        row=self.graph.signal(self.memory,0)
+        self.assertEqual((row["kind"],row["clone"],row["key"],row["before"],row["after"]),
+                         ("randomState",12,30,0xffffffff,0x80000000))
+
     def test_motion_publish_after_later_signal(self):
         stream=Publications(self.graph,self.memory)
         struct.pack_into("<II",self.memory,GRAPH+4,2,1)

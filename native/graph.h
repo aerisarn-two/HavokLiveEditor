@@ -34,7 +34,7 @@ namespace graphtrace {
     enum : uint32_t { event=1, condition, blend, control, tracepoint, retirement, revision,
                       variableLink, eventLink, channelLink, cacheLink, propertyLink, migration, auditHeader,
                       actorRead, cacheAfter, vectorRead, world, paired, mount, braking,
-                      idleChoice, idleCheck, setChoice, command };
+                      idleChoice, idleCheck, setChoice, command, randomState };
     struct Signal {
         uint32_t ready, actor, draw, kind, owner, clone;
         int key, before, after;

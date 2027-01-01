@@ -764,6 +764,17 @@ void observe(const Graph& graph,uint32_t form,uint32_t slot,uint32_t graphID,uin
     f.step=step;
     f.draw=drawID();
     f.owner=owner(&graph);
+#ifndef HLE_IN_PROCESS
+    // AF91B9 reads the graph's generator; AF91D1 replaces its current
+    // word. Observe it at the same pre-pump boundary as the active list.
+    if (capture->smoke==streamGraph && f.owner) {
+        static_assert(offsetof(Graph,pseudoRandomGenerator)==0x78);
+        if (auto rng=field<const void*>(&graph.pseudoRandomGenerator)) {
+            Signal s{0,form,f.draw,randomState,f.owner,graphID,int(step),field<int>(rng),field<int>(rng,4)};
+            post(s,"Graph RNG");
+        }
+    }
+#endif
     if (f.owner && graph.variableValueSet) {
         const auto& names=graph.data->stringData->variableNames;
         const auto& words=graph.variableValueSet->m_wordVariableValues;

@@ -1,5 +1,28 @@
 # Runtime evidence — 1.7.104.0 Steam x64
 
+## Graph RNG on 1.7.104
+
+2027-01-01. The first HorseProject stream lacked RNG observations.
+An offline seed fitted to the initial choices diverged at step 453.
+`AF9070` (59406) loads the generator from graph +78 at `AF91B9`,
+then reads, advances and stores word +4 at `AF91C5`–`AF91D1`.
+Mode 21 signal 26 reads the seed at +0 and the current word at +4
+immediately before publishing the frame. No change to the frame layout.
+
+`stream-9o9fmdo1`, PE `30af638e`, private DLL `601f44f7`, Replay
+`fe4e8a20`, root `4c8bb97e`. Manager and dispatch checks passed.
+All 3,246 frames and 4,982 signals matched the stopped capture in
+order with zero drops. FF00081D:G17 seed 761373157 first published
+1342854495 after two draws. FF000821:G18 started at 957859867.
+18 and 17 random draws respectively, 1,623 updates each. The four
+commands succeeded at draws 6/16/22/25; the peer kept updating.
+HKSK `--compare-hle` verified all 1,623 subject RNG words using
+only the initial seed, 13,744 state observations, 6,219 clip bindings
+and clocks, 572 machine deliveries and 6,492 independent word reads.
+`IdleStop` was generated at publication 1271, but received before the
+update at 2365. The latter is a supplied input. Next: record the
+notification origin to disambiguate identical names automatically.
+
 ## Graph stream on 1.7.104
 
 2027-01-01, [protocol and lab](../docs/graph-debugger.md#live-graph-socket).

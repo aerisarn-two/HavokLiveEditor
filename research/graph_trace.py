@@ -15,7 +15,7 @@ from verify import EXE, require
 SIGNALS = ("event","condition","blend","control","tracepoint","retirement","revision",
            "variableLink","eventLink","channelLink","cacheLink","propertyLink","migration","auditHeader",
            "actorRead","cacheAfter","vectorRead","world","paired","mount","braking",
-           "idleChoice","idleCheck","setChoice","command")
+           "idleChoice","idleCheck","setChoice","command","randomState")
 HORSE = "meshes/actors/horse/behaviors/horsebehavior.hkx"
 STOCK = "4c8bb97e7cff2bce9a19ceb78fa72193fa7a2afeaf88e2747e3c08371648fb2c"
 CHARACTER = "meshes/actors/horse/characters/horse.hkx"
@@ -319,6 +319,8 @@ class Graph:
         row = GRAPH_SIGNAL.unpack_from(session,GRAPH_SIGNALS+i*GRAPH_SIGNAL.size)
         order,form,draw,kind,owner,clone,key,before,after,phase,weight,name = row
         require(order and 1<=kind<=len(SIGNALS) and owner<=len(self.files),"Invalid signal")
+        if SIGNALS[kind-1]=="randomState":
+            before,after=before & 0xffffffff,after & 0xffffffff
         return dict(order=order,actor=f"{form:08X}",draw=draw,kind=SIGNALS[kind-1],
                     owner=owner,clone=clone,key=key,before=before,after=after,phase=phase,weight=weight,
                     name=name.partition(b"\0")[0].decode("utf8","replace"))

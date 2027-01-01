@@ -1,5 +1,11 @@
 # Havok Live Editor — working plan
 
+**2027-01-01 · [Graph RNG and offline replay](research/README.md#graph-rng-on-17104).**
+Stream the original RNG seed and current word at the update boundary.
+HKSK matched both the linked bear and a complete random horse run,
+including the tail shared across a headshake fade. Next: distinguish
+external notifications from pumped events directly at the caller.
+
 **2027-01-01 · [Bidirectional graph stream](research/README.md#graph-stream-on-17104).**
 The sandbox streams ordered frames and signals and accepts targeted root
 events and clock commands. Bear A/B passed including a linked attack and

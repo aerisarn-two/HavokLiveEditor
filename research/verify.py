@@ -74,6 +74,10 @@ def check_ledger():
         if row["kind"] == "vtable":
             require(pe.image_base + rva in pe.rtti_vftables(row["name"]), f"RTTI mismatch: {row}")
         rvas[key] = rva
+    rng=pe.va2off(pe.image_base+rvas[59406]+0x149)
+    require(pe.d[rng:rng+27]==bytes.fromhex(
+        "49 8b 4c 24 78 41 8d 57 ff 0f 57 d2 69 41 04 0d 66 19 00 05 5f f3 6e 3c 89 41 04"),
+        "Unexpected graph RNG offset or state update")
     for table, index, function in SLOTS:
         require(pe.qword(pe.image_base + rvas[table] + 8 * index) == pe.image_base + rvas[function],
                 f"Unexpected function in {table} slot {index}")
